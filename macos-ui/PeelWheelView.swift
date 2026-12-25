@@ -13,37 +13,73 @@ enum WheelVisualState: Equatable {
     case failed(message: String)
 }
 
+/// Transparent overlay canvas that ALWAYS renders above `NSVisualEffectView`.
+private final class WheelCanvasView: NSView {
+    weak var owner: PeelWheelView?
+
+    override var isOpaque: Bool { false }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let owner else { return }
+        owner.drawOverlay(in: bounds)
+    }
+}
+
 final class PeelWheelView: NSView {
-    var mode: WheelMode = .convert { didSet { needsDisplay = true } }
-    var themeMode: PeelThemeMode = .obsidianDark { didSet { applyAppearance(); needsDisplay = true } }
-    var preset: PeelPreset = .balanced { didSet { needsDisplay = true } }
+    var mode: WheelMode = .convert { didSet { canvasView.needsDisplay = true } }
+    var themeMode: PeelThemeMode = .obsidianDark { didSet { applyAppearance(); canvasView.needsDisplay = true } }
+    var preset: PeelPreset = .balanced { didSet { canvasView.needsDisplay = true } }
     var primaryItems: [WheelItem] = [] {
         didSet {
             expandedGroupID = nil
             hoveredItemID = nil
+            updateGlassMask()
             triggerBloom()
         }
     }
     var visualState: WheelVisualState = .idle {
         didSet { handleStateTransition(from: oldValue, to: visualState) }
     }
-    var sourceLabel: String = "DROP" { didSet { needsDisplay = true } }
-    var sourceSublabel: String = "any file" { didSet { needsDisplay = true } }
-    var thumbnail: NSImage? { didSet { needsDisplay = true } }
+    var sourceLabel: String = "DROP" { didSet { canvasView.needsDisplay = true } }
+    var sourceSublabel: String = "any file" { didSet { canvasView.needsDisplay = true } }
+    var thumbnail: NSImage? { didSet { canvasView.needsDisplay = true } }
+
+    /// Used by automated PNG verification tests to skip spring ramp-up.
+    func snapAnimationsForRender() {
+        bloomProgress = 1.0
+        fanProgress = expandedGroupID != nil ? 1.0 : 0.0
+        displayedProgress = targetProgress
+        burstProgress = 0.45
+        updateGlassMask()
+        canvasView.needsDisplay = true
+    }
+
+    /// Used by render checks / keyboard navigation to highlight a wedge or expand a group.
+    func setDebugPreview(hoverID: String?, expandedGroup: String?) {
+        hoveredItemID = hoverID
+        expandedGroupID = expandedGroup
+        if let id = hoverID, let item = allVisibleItems().first(where: { $0.id == id }) {
+            liftMap[id] = 1.0
+            selectedAccentColor = item.family.accentColor
+        }
+        snapAnimationsForRender()
+    }
 
     // Callbacks
     var onDragEnteredFiles: (([URL]) -> Void)?
     var onDropExecute: ((WheelItem, [URL]) -> Void)?
     var onClickExecute: ((WheelItem) -> Void)?
+    var onPickFilesRequested: (() -> Void)?
+    var onCloseRequested: (() -> Void)?
     var onCancelRequested: (() -> Void)?
     var onHaptic: ((NSHapticFeedbackManager.FeedbackPattern) -> Void)?
 
-    // Geometry constants (480x480 HUD canvas)
+    // Geometry constants (500 x 520 HUD canvas — ample room for pills + outer fan arc)
     private let hubRadius: CGFloat = 56
-    private let primaryInner: CGFloat = 60
-    private let primaryOuter: CGFloat = 136
-    private let secondaryInner: CGFloat = 144
-    private let secondaryOuter: CGFloat = 212
+    private let primaryInner: CGFloat = 62
+    private let primaryOuter: CGFloat = 144
+    private let secondaryInner: CGFloat = 152
+    private let secondaryOuter: CGFloat = 216
 
     // Interactive state
     private var hoveredItemID: String?
@@ -52,13 +88,13 @@ final class PeelWheelView: NSView {
     private var groupOpenTimer: Timer?
     private var groupCloseTimer: Timer?
     private var cursorAngleRad: CGFloat?
-    private var isDragSession = false
+    private var isDragHighlighted = false
     private var activeDragURLs: [URL] = []
     private var selectedAccentColor: NSColor = PeelFamily.image.accentColor
 
     // Smooth animation state (60Hz timer)
     private var animTimer: Timer?
-    private var bloomProgress: CGFloat = 0
+    private var bloomProgress: CGFloat = 1.0
     private var fanProgress: CGFloat = 0
     private var displayedProgress: CGFloat = 0
     private var targetProgress: CGFloat = 0
@@ -68,7 +104,9 @@ final class PeelWheelView: NSView {
     private var liftMap: [String: CGFloat] = [:]
     private var trackingArea: NSTrackingArea?
 
+    // View hierarchy: effectView BEHIND canvasView (critical AppKit z-order!)
     private let effectView = NSVisualEffectView()
+    private let canvasView = WheelCanvasView()
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -81,9 +119,16 @@ final class PeelWheelView: NSView {
         effectView.state = .active
         effectView.wantsLayer = true
         addSubview(effectView)
+
+        canvasView.frame = bounds
+        canvasView.autoresizingMask = [.width, .height]
+        canvasView.owner = self
+        canvasView.wantsLayer = true
+        canvasView.layer?.backgroundColor = NSColor.clear.cgColor
+        addSubview(canvasView, positioned: .above, relativeTo: effectView)
+
         updateGlassMask()
         applyAppearance()
-
         registerForDraggedTypes([.fileURL])
     }
 
@@ -94,7 +139,21 @@ final class PeelWheelView: NSView {
     override func layout() {
         super.layout()
         effectView.frame = bounds
+        canvasView.frame = bounds
         updateGlassMask()
+    }
+
+    private func wheelCenter() -> NSPoint {
+        NSPoint(x: bounds.midX, y: bounds.midY - 6)
+    }
+
+    private func glassRadius() -> CGFloat {
+        switch visualState {
+        case .converting, .verifying, .success:
+            return hubRadius + 30
+        default:
+            return expandedGroupID != nil ? secondaryOuter + 14 : primaryOuter + 16
+        }
     }
 
     private func isDark() -> Bool {
@@ -108,11 +167,10 @@ final class PeelWheelView: NSView {
     }
 
     private func updateGlassMask() {
-        let radius: CGFloat = expandedGroupID != nil ? secondaryOuter + 14 : primaryOuter + 16
-        let maskSize = radius * 2
-        let img = NSImage(size: bounds.size, flipped: false) { rect in
-            let c = NSPoint(x: rect.midX, y: rect.midY)
-            let p = NSBezierPath(ovalIn: NSRect(x: c.x - radius, y: c.y - radius, width: maskSize, height: maskSize))
+        let r = glassRadius()
+        let c = wheelCenter()
+        let img = NSImage(size: bounds.size, flipped: false) { _ in
+            let p = NSBezierPath(ovalIn: NSRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2))
             NSColor.black.setFill()
             p.fill()
             return true
@@ -168,7 +226,7 @@ final class PeelWheelView: NSView {
     }
 
     private func tickAnimation() {
-        let step: CGFloat = reduceMotion ? 1.0 : 0.22
+        let step: CGFloat = reduceMotion ? 1.0 : 0.24
         bloomProgress += (1.0 - bloomProgress) * step
         if bloomProgress > 0.995 { bloomProgress = 1.0 }
 
@@ -176,7 +234,6 @@ final class PeelWheelView: NSView {
         fanProgress += (fanTarget - fanProgress) * (reduceMotion ? 1.0 : 0.24)
         if abs(fanProgress - fanTarget) < 0.005 { fanProgress = fanTarget }
 
-        // Smooth lift per item
         for item in allVisibleItems() {
             let cur = liftMap[item.id] ?? 0
             let target: CGFloat = (hoveredItemID == item.id || expandedGroupID == item.id) ? 1.0 : 0.0
@@ -194,38 +251,43 @@ final class PeelWheelView: NSView {
             shakeTime = max(0, shakeTime - 0.045)
         }
 
-        needsDisplay = true
+        canvasView.needsDisplay = true
         stopAnimLoopIfIdle()
     }
 
     func triggerBloom() {
-        bloomProgress = reduceMotion ? 1.0 : 0.15
+        bloomProgress = reduceMotion ? 1.0 : 0.22
         ensureAnimLoop()
-        needsDisplay = true
+        canvasView.needsDisplay = true
     }
 
     private func handleStateTransition(from old: WheelVisualState, to new: WheelVisualState) {
         switch new {
         case .converting(let pct, _):
             targetProgress = CGFloat(max(0, min(100, pct))) / 100.0
+            updateGlassMask()
         case .verifying:
             targetProgress = 1.0
+            updateGlassMask()
         case .success:
             burstProgress = 0
+            updateGlassMask()
             onHaptic?(.levelChange)
         case .failed:
             shakeTime = 1.0
+            updateGlassMask()
             onHaptic?(.generic)
         case .idle, .ready:
             targetProgress = 0
             displayedProgress = 0
             burstProgress = 0
             shakeTime = 0
+            updateGlassMask()
         case .probing:
-            break
+            updateGlassMask()
         }
         ensureAnimLoop()
-        needsDisplay = true
+        canvasView.needsDisplay = true
     }
 
     private func allVisibleItems() -> [WheelItem] {
@@ -251,7 +313,7 @@ final class PeelWheelView: NSView {
         guard !primaryItems.isEmpty else { return [] }
         let count = primaryItems.count
         let stepDeg = 360.0 / CGFloat(count)
-        let gapDeg = min(3.2, stepDeg * 0.08)
+        let gapDeg = min(3.6, stepDeg * 0.09)
         return primaryItems.enumerated().map { idx, item in
             let start = 90.0 - CGFloat(idx) * stepDeg - gapDeg / 2.0
             let end = 90.0 - CGFloat(idx + 1) * stepDeg + gapDeg / 2.0
@@ -265,11 +327,11 @@ final class PeelWheelView: NSView {
         guard !children.isEmpty else { return [] }
 
         let midDeg = (parentSlot.startDeg + parentSlot.endDeg) / 2.0
-        let arcPerChild: CGFloat = 29.0
-        let totalSpan = min(220.0, CGFloat(children.count) * arcPerChild)
+        let arcPerChild: CGFloat = 31.0
+        let totalSpan = min(225.0, CGFloat(children.count) * arcPerChild)
         let startBase = midDeg + totalSpan / 2.0
         let step = totalSpan / CGFloat(children.count)
-        let gap: CGFloat = 2.6
+        let gap: CGFloat = 3.0
 
         return children.enumerated().map { idx, child in
             let start = startBase - CGFloat(idx) * step - gap / 2.0
@@ -279,14 +341,13 @@ final class PeelWheelView: NSView {
     }
 
     private func angleDeg(for pt: NSPoint) -> CGFloat {
-        let center = NSPoint(x: bounds.midX, y: bounds.midY)
+        let center = wheelCenter()
         var deg = atan2(pt.y - center.y, pt.x - center.x) * 180.0 / .pi
         if deg < 0 { deg += 360.0 }
         return deg
     }
 
     private func isAngle(_ deg: CGFloat, insideStart start: CGFloat, end: CGFloat) -> Bool {
-        // Normalize clockwise arc (start > end) into [0, 360)
         let s = (start.truncatingRemainder(dividingBy: 360) + 360).truncatingRemainder(dividingBy: 360)
         let e = (end.truncatingRemainder(dividingBy: 360) + 360).truncatingRemainder(dividingBy: 360)
         let d = (deg.truncatingRemainder(dividingBy: 360) + 360).truncatingRemainder(dividingBy: 360)
@@ -297,8 +358,8 @@ final class PeelWheelView: NSView {
         }
     }
 
-    private func hitTest(point: NSPoint) -> WheelItem? {
-        let center = NSPoint(x: bounds.midX, y: bounds.midY)
+    private func hitTestItem(point: NSPoint) -> WheelItem? {
+        let center = wheelCenter()
         let dist = hypot(point.x - center.x, point.y - center.y)
         cursorAngleRad = atan2(point.y - center.y, point.x - center.x)
 
@@ -312,7 +373,6 @@ final class PeelWheelView: NSView {
                 }
             }
         }
-
         if dist <= primaryOuter + 12 {
             for slot in primarySlots() {
                 if isAngle(deg, insideStart: slot.startDeg, end: slot.endDeg) {
@@ -324,7 +384,7 @@ final class PeelWheelView: NSView {
     }
 
     private func updateHover(at point: NSPoint) {
-        let hit = hitTest(point: point)
+        let hit = hitTestItem(point: point)
         let newID = hit?.id
 
         if newID != hoveredItemID {
@@ -334,16 +394,15 @@ final class PeelWheelView: NSView {
                 onHaptic?(.alignment)
             }
             ensureAnimLoop()
-            needsDisplay = true
+            canvasView.needsDisplay = true
         }
 
-        // Smart group fan-out with 90ms dwell open & 180ms close grace (zero flicker)
         if let hit, hit.isGroup {
             groupCloseTimer?.invalidate()
             if expandedGroupID != hit.id && pendingGroupID != hit.id {
                 pendingGroupID = hit.id
                 groupOpenTimer?.invalidate()
-                groupOpenTimer = Timer.scheduledTimer(withTimeInterval: 0.09, repeats: false) { [weak self] _ in
+                groupOpenTimer = Timer.scheduledTimer(withTimeInterval: 0.08, repeats: false) { [weak self] _ in
                     guard let self, self.pendingGroupID == hit.id else { return }
                     self.expandedGroupID = hit.id
                     self.updateGlassMask()
@@ -357,7 +416,7 @@ final class PeelWheelView: NSView {
                 groupOpenTimer?.invalidate()
                 pendingGroupID = nil
                 if groupCloseTimer == nil || !(groupCloseTimer?.isValid ?? false) {
-                    groupCloseTimer = Timer.scheduledTimer(withTimeInterval: 0.18, repeats: false) { [weak self] _ in
+                    groupCloseTimer = Timer.scheduledTimer(withTimeInterval: 0.20, repeats: false) { [weak self] _ in
                         guard let self else { return }
                         self.expandedGroupID = nil
                         self.updateGlassMask()
@@ -385,30 +444,35 @@ final class PeelWheelView: NSView {
         hoveredItemID = nil
         cursorAngleRad = nil
         ensureAnimLoop()
-        needsDisplay = true
+        canvasView.needsDisplay = true
     }
 
     override func mouseDown(with event: NSEvent) {
         let pt = convert(event.locationInWindow, from: nil)
-        let center = NSPoint(x: bounds.midX, y: bounds.midY)
+        let center = wheelCenter()
         let dist = hypot(pt.x - center.x, pt.y - center.y)
 
         if dist < hubRadius {
-            onCancelRequested?()
+            if primaryItems.isEmpty {
+                onPickFilesRequested?()
+            } else {
+                onCancelRequested?()
+            }
             return
         }
         if case .converting = visualState { return }
         if case .verifying = visualState { return }
 
-        if let hit = hitTest(point: pt), !hit.isGroup {
+        if let hit = hitTestItem(point: pt), !hit.isGroup {
             selectedAccentColor = hit.family.accentColor
             onClickExecute?(hit)
+        } else if primaryItems.isEmpty {
+            onPickFilesRequested?()
         }
     }
 
-    // True Direct Drop-on-Wedge (`NSDraggingDestination`)
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
-        isDragSession = true
+        isDragHighlighted = true
         if let urls = sender.draggingPasteboard.readObjects(
             forClasses: [NSURL.self],
             options: [.urlReadingFileURLsOnly: true]
@@ -416,90 +480,114 @@ final class PeelWheelView: NSView {
             activeDragURLs = urls
             onDragEnteredFiles?(urls)
         }
-        let pt = convert(sender.draggingLocation, from: nil)
-        updateHover(at: pt)
+        updateHover(at: convert(sender.draggingLocation, from: nil))
+        canvasView.needsDisplay = true
         return .copy
     }
 
     override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
-        let pt = convert(sender.draggingLocation, from: nil)
-        updateHover(at: pt)
+        updateHover(at: convert(sender.draggingLocation, from: nil))
         return .copy
     }
 
     override func draggingExited(_ sender: NSDraggingInfo?) {
+        isDragHighlighted = false
         hoveredItemID = nil
         cursorAngleRad = nil
-        isDragSession = false
         ensureAnimLoop()
-        needsDisplay = true
+        canvasView.needsDisplay = true
     }
 
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
-        isDragSession = false
+        isDragHighlighted = false
         let urls = (sender.draggingPasteboard.readObjects(
             forClasses: [NSURL.self],
             options: [.urlReadingFileURLsOnly: true]
         ) as? [URL]) ?? activeDragURLs
 
         let pt = convert(sender.draggingLocation, from: nil)
-        let center = NSPoint(x: bounds.midX, y: bounds.midY)
+        let center = wheelCenter()
         let dist = hypot(pt.x - center.x, pt.y - center.y)
 
         guard !urls.isEmpty else { return false }
 
-        // Dead-zone center drop cancels safely!
         if dist < hubRadius && !primaryItems.isEmpty {
             onCancelRequested?()
             return false
         }
 
-        if let hit = hitTest(point: pt), !hit.isGroup {
+        if let hit = hitTestItem(point: pt), !hit.isGroup {
             selectedAccentColor = hit.family.accentColor
             onDropExecute?(hit, urls)
             return true
         }
 
-        // Dropped onto empty/probing wheel: keep files loaded for click-to-convert
         onDragEnteredFiles?(urls)
         return true
     }
 
-    // MARK: - Drawing (Optical Glass & Liquid Citrus)
+    // MARK: - Overlay Drawing (Drawn ABOVE NSVisualEffectView)
 
-    override func draw(_ dirtyRect: NSRect) {
-        super.draw(dirtyRect)
+    fileprivate func drawOverlay(in rect: NSRect) {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
 
         let dark = isDark()
         let shakeX: CGFloat = shakeTime > 0 ? sin(shakeTime * 28.0) * 6.0 * shakeTime : 0
-        let center = NSPoint(x: bounds.midX + shakeX, y: bounds.midY)
-        let glassR: CGFloat = expandedGroupID != nil ? secondaryOuter + 14 : primaryOuter + 16
-        let scale = reduceMotion ? 1.0 : (0.78 + 0.22 * easeOutBack(bloomProgress))
+        let center = NSPoint(x: wheelCenter().x + shakeX, y: wheelCenter().y)
+        let glassR = glassRadius()
+        let scale = reduceMotion ? 1.0 : (0.80 + 0.20 * easeOutBack(bloomProgress))
 
         ctx.saveGState()
         ctx.translateBy(x: center.x, y: center.y)
         ctx.scaleBy(x: scale, y: scale)
         ctx.translateBy(x: -center.x, y: -center.y)
 
-        // 1. Glass lens tint + machined rim bevel + subtle shadow
+        // 1. Rich obsidian/frosted lens tint + luminous machined glass rim
         let lensRect = NSRect(x: center.x - glassR, y: center.y - glassR, width: glassR * 2, height: glassR * 2)
         let lensPath = NSBezierPath(ovalIn: lensRect)
-        let tint = dark
-            ? NSColor(srgbRed: 0.06, green: 0.065, blue: 0.08, alpha: 0.54)
-            : NSColor(srgbRed: 0.96, green: 0.955, blue: 0.935, alpha: 0.62)
-        tint.setFill()
-        lensPath.fill()
 
-        let rimColor = dark ? NSColor.white.withAlphaComponent(0.22) : NSColor.black.withAlphaComponent(0.10)
+        let lensColors = dark
+            ? [
+                NSColor(srgbRed: 0.13, green: 0.14, blue: 0.18, alpha: 0.80).cgColor,
+                NSColor(srgbRed: 0.05, green: 0.055, blue: 0.075, alpha: 0.88).cgColor,
+              ]
+            : [
+                NSColor(srgbRed: 0.99, green: 0.99, blue: 0.98, alpha: 0.82).cgColor,
+                NSColor(srgbRed: 0.92, green: 0.91, blue: 0.89, alpha: 0.86).cgColor,
+              ]
+        if let grad = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: lensColors as CFArray, locations: [0, 1]) {
+            ctx.saveGState()
+            ctx.addPath(lensPath.cgPathCompat)
+            ctx.clip()
+            ctx.drawRadialGradient(
+                grad,
+                startCenter: NSPoint(x: center.x, y: center.y + glassR * 0.35),
+                startRadius: 10,
+                endCenter: center,
+                endRadius: glassR,
+                options: [.drawsBeforeStartLocation, .drawsAfterEndLocation]
+            )
+            ctx.restoreGState()
+        }
+
+        // Subtle orange ambient bloom when dragging over empty wheel
+        if isDragHighlighted && primaryItems.isEmpty {
+            PeelFamily.image.accentColor.withAlphaComponent(0.18).setFill()
+            lensPath.fill()
+        }
+
+        // Inner glass bevel stroke
+        let rimColor = isDragHighlighted
+            ? PeelFamily.image.accentColor.withAlphaComponent(0.85)
+            : (dark ? NSColor.white.withAlphaComponent(0.24) : NSColor.black.withAlphaComponent(0.12))
         rimColor.setStroke()
-        lensPath.lineWidth = 1.0
+        lensPath.lineWidth = isDragHighlighted ? 2.0 : 1.0
         lensPath.stroke()
 
-        // 2. Mode pill & preset pill above wheel
-        drawTopBadge(center: center, dark: dark)
+        // 2. Top Mode & Preset Pill (cleanly OUTSIDE the glass lens!)
+        drawTopBadge(center: center, glassR: glassR, dark: dark)
 
-        // 3. Draw wedges (collapsed smoothly while converting/verifying/success)
+        // 3. Wedges OR clean onboarding empty-state ring
         let showWedges: Bool
         switch visualState {
         case .converting, .verifying, .success: showWedges = false
@@ -508,18 +596,12 @@ final class PeelWheelView: NSView {
 
         if showWedges {
             if primaryItems.isEmpty {
-                let ring = NSBezierPath(ovalIn: NSRect(
-                    x: center.x - primaryOuter, y: center.y - primaryOuter,
-                    width: primaryOuter * 2, height: primaryOuter * 2
-                ))
-                ring.setLineDash([6, 6], count: 2, phase: 0)
-                ring.lineWidth = 1.8
-                (dark ? NSColor.white.withAlphaComponent(0.22) : NSColor.black.withAlphaComponent(0.2)).setStroke()
-                ring.stroke()
+                drawEmptyRing(center: center, dark: dark)
             } else {
                 let anyHover = hoveredItemID != nil
                 for slot in primarySlots() {
-                    drawWedge(slot: slot, center: center, dark: dark, alphaScale: anyHover && hoveredItemID != slot.item.id && expandedGroupID != slot.item.id ? 0.68 : 1.0)
+                    let dim = anyHover && hoveredItemID != slot.item.id && expandedGroupID != slot.item.id
+                    drawWedge(slot: slot, center: center, dark: dark, alphaScale: dim ? 0.62 : 1.0)
                 }
                 if let gid = expandedGroupID, fanProgress > 0.02 {
                     for slot in secondarySlots(for: gid) {
@@ -536,28 +618,72 @@ final class PeelWheelView: NSView {
                 }
             }
         } else if case .success = visualState {
-            // Expanding Mint halo burst
-            let bR = hubRadius + burstProgress * 78.0
+            let bR = hubRadius + burstProgress * 82.0
             let halo = NSBezierPath(ovalIn: NSRect(x: center.x - bR, y: center.y - bR, width: bR * 2, height: bR * 2))
-            PeelTheme.successColor.withAlphaComponent((1.0 - burstProgress) * 0.65).setStroke()
-            halo.lineWidth = max(1, 5 * (1.0 - burstProgress))
+            PeelTheme.successColor.withAlphaComponent((1.0 - burstProgress) * 0.7).setStroke()
+            halo.lineWidth = max(1, 5.5 * (1.0 - burstProgress))
             halo.stroke()
         }
 
-        // 4. Orbiting directional pointer pip around hub
-        if showWedges, let ang = cursorAngleRad {
-            let pipR = hubRadius + 1.5
+        // 4. Orbiting pointer pip
+        if showWedges && !primaryItems.isEmpty, let ang = cursorAngleRad {
+            let pipR = hubRadius + 2.5
             let px = center.x + cos(ang) * pipR
             let py = center.y + sin(ang) * pipR
-            let pip = NSBezierPath(ovalIn: NSRect(x: px - 3.2, y: py - 3.2, width: 6.4, height: 6.4))
+            let pip = NSBezierPath(ovalIn: NSRect(x: px - 3.5, y: py - 3.5, width: 7, height: 7))
             selectedAccentColor.setFill()
             pip.fill()
         }
 
-        // 5. Center hub disc (with thumbnail / progress arc / checkmark)
+        // 5. Center hub disc
         drawHub(center: center, dark: dark)
 
         ctx.restoreGState()
+    }
+
+    private func drawEmptyRing(center: NSPoint, dark: Bool) {
+        // Decorative segmented ghost wheel preview so user IMMEDIATELY gets what Peel does!
+        let previewFamilies: [(PeelFamily, String)] = [
+            (.image, "JPG"), (.image, "WEBP"), (.image, "HEIC"),
+            (.video, "MP4"), (.audio, "MP3"), (.document, "PDF"),
+        ]
+        let step = 360.0 / CGFloat(previewFamilies.count)
+        let gap: CGFloat = 5.0
+
+        for (idx, pair) in previewFamilies.enumerated() {
+            let start = 90.0 - CGFloat(idx) * step - gap / 2.0
+            let end = 90.0 - CGFloat(idx + 1) * step + gap / 2.0
+            let p = NSBezierPath()
+            p.appendArc(withCenter: center, radius: primaryOuter - 2, startAngle: start, endAngle: end, clockwise: true)
+            p.appendArc(withCenter: center, radius: primaryInner + 4, startAngle: end, endAngle: start, clockwise: false)
+            p.close()
+
+            pair.0.accentColor.withAlphaComponent(dark ? 0.14 : 0.11).setFill()
+            p.fill()
+            pair.0.accentColor.withAlphaComponent(dark ? 0.30 : 0.25).setStroke()
+            p.lineWidth = 1.0
+            p.stroke()
+
+            let midRad = ((start + end) / 2.0) * .pi / 180.0
+            let lr = (primaryInner + primaryOuter) / 2.0
+            let mp = NSPoint(x: center.x + cos(midRad) * lr, y: center.y + sin(midRad) * lr)
+
+            if let sym = NSImage(systemSymbolName: pair.0.symbolName, accessibilityDescription: nil) {
+                let cfg = NSImage.SymbolConfiguration(pointSize: 13, weight: .medium)
+                if let styled = sym.withSymbolConfiguration(cfg) {
+                    let tinted = tintImage(styled, color: pair.0.accentColor.withAlphaComponent(dark ? 0.72 : 0.85))
+                    tinted.draw(in: NSRect(x: mp.x - 8, y: mp.y + 1, width: 16, height: 16))
+                }
+            }
+            let attrs: [NSAttributedString.Key: Any] = [
+                .font: NSFont.systemFont(ofSize: 9.5, weight: .bold),
+                .foregroundColor: (dark ? NSColor.white : NSColor.labelColor).withAlphaComponent(0.50),
+                .kern: 0.4,
+            ]
+            let s = pair.1 as NSString
+            let sz = s.size(withAttributes: attrs)
+            s.draw(at: NSPoint(x: mp.x - sz.width / 2, y: mp.y - sz.height - 1), withAttributes: attrs)
+        }
     }
 
     private func drawWedge(slot: ArcSlot, center: NSPoint, dark: Bool, alphaScale: CGFloat) {
@@ -571,37 +697,35 @@ final class PeelWheelView: NSView {
         path.appendArc(withCenter: center, radius: innerR, startAngle: slot.endDeg, endAngle: slot.startDeg, clockwise: false)
         path.close()
 
-        let idleAlpha: CGFloat = dark ? 0.16 : 0.13
-        let hoverAlpha: CGFloat = 0.90
+        let idleAlpha: CGFloat = dark ? 0.24 : 0.18
+        let hoverAlpha: CGFloat = 0.94
         let fillAlpha = (idleAlpha + (hoverAlpha - idleAlpha) * lift) * alphaScale
         famColor.withAlphaComponent(fillAlpha).setFill()
         path.fill()
 
-        // Inner specular edge stroke
         let strokeColor = lift > 0.35
-            ? NSColor.white.withAlphaComponent(0.65 * alphaScale)
-            : famColor.withAlphaComponent(0.45 * alphaScale)
+            ? NSColor.white.withAlphaComponent(0.75 * alphaScale)
+            : famColor.withAlphaComponent(0.58 * alphaScale)
         strokeColor.setStroke()
-        path.lineWidth = lift > 0.35 ? 1.5 : 0.9
+        path.lineWidth = lift > 0.35 ? 1.8 : 1.0
         path.stroke()
 
-        // Center content: SF Symbol + Format Label
         let midRad = ((slot.startDeg + slot.endDeg) / 2.0) * .pi / 180.0
         let labelR = (innerR + outerR) / 2.0
         let midPt = NSPoint(x: center.x + cos(midRad) * labelR, y: center.y + sin(midRad) * labelR)
         let fg: NSColor = lift > 0.45 ? .white : (dark ? .white : .labelColor)
 
         if let sym = NSImage(systemSymbolName: slot.item.symbol, accessibilityDescription: slot.item.label) {
-            let cfg = NSImage.SymbolConfiguration(pointSize: slot.isSecondary ? 11 : 13, weight: .semibold)
+            let cfg = NSImage.SymbolConfiguration(pointSize: slot.isSecondary ? 11.5 : 14, weight: .semibold)
             if let styled = sym.withSymbolConfiguration(cfg) {
                 let tinted = tintImage(styled, color: fg.withAlphaComponent(alphaScale))
-                let sz = NSSize(width: slot.isSecondary ? 14 : 16, height: slot.isSecondary ? 14 : 16)
-                tinted.draw(in: NSRect(x: midPt.x - sz.width / 2, y: midPt.y + 1, width: sz.width, height: sz.height))
+                let sz = NSSize(width: slot.isSecondary ? 14 : 18, height: slot.isSecondary ? 14 : 18)
+                tinted.draw(in: NSRect(x: midPt.x - sz.width / 2, y: midPt.y + 2, width: sz.width, height: sz.height))
             }
         }
 
         let str = slot.item.label as NSString
-        let font = NSFont.systemFont(ofSize: slot.isSecondary ? 9.5 : 10.5, weight: .bold)
+        let font = NSFont.systemFont(ofSize: slot.isSecondary ? 9.5 : 11, weight: .bold)
         let attrs: [NSAttributedString.Key: Any] = [
             .font: font,
             .foregroundColor: fg.withAlphaComponent(alphaScale),
@@ -615,21 +739,19 @@ final class PeelWheelView: NSView {
         let hubRect = NSRect(x: center.x - hubRadius, y: center.y - hubRadius, width: hubRadius * 2, height: hubRadius * 2)
         let hubPath = NSBezierPath(ovalIn: hubRect)
         let bg = dark
-            ? NSColor(srgbRed: 0.08, green: 0.085, blue: 0.11, alpha: 0.92)
-            : NSColor(srgbRed: 0.99, green: 0.99, blue: 0.98, alpha: 0.95)
+            ? NSColor(srgbRed: 0.08, green: 0.085, blue: 0.115, alpha: 0.96)
+            : NSColor(srgbRed: 0.99, green: 0.99, blue: 0.98, alpha: 0.96)
         bg.setFill()
         hubPath.fill()
 
-        // Optional QuickLook thumbnail inside hub when idle/ready
         if let thumb = thumbnail, case .ready = visualState, hoveredItemID == nil {
             NSGraphicsContext.saveGraphicsState()
             NSBezierPath(ovalIn: hubRect.insetBy(dx: 5, dy: 5)).addClip()
-            thumb.draw(in: hubRect.insetBy(dx: 5, dy: 5), from: .zero, operation: .sourceOver, fraction: 0.38)
+            thumb.draw(in: hubRect.insetBy(dx: 5, dy: 5), from: .zero, operation: .sourceOver, fraction: 0.42)
             NSGraphicsContext.restoreGraphicsState()
         }
 
-        // Hub rim + progress arc
-        let trackColor = dark ? NSColor.white.withAlphaComponent(0.14) : NSColor.black.withAlphaComponent(0.10)
+        let trackColor = dark ? NSColor.white.withAlphaComponent(0.16) : NSColor.black.withAlphaComponent(0.12)
         trackColor.setStroke()
         hubPath.lineWidth = 3.0
         hubPath.stroke()
@@ -637,9 +759,17 @@ final class PeelWheelView: NSView {
         var mainText = sourceLabel
         var subText = sourceSublabel
         var textColor: NSColor = dark ? .white : .labelColor
-        let subColor: NSColor = dark ? NSColor.white.withAlphaComponent(0.60) : .secondaryLabelColor
+        let subColor: NSColor = dark ? NSColor.white.withAlphaComponent(0.68) : .secondaryLabelColor
+        var drawCenterIcon: String? = nil
+        var iconTint: NSColor = PeelFamily.image.accentColor
 
         switch visualState {
+        case .idle:
+            if primaryItems.isEmpty {
+                drawCenterIcon = "plus.circle.fill"
+                mainText = "DROP FILE"
+                subText = "or click here"
+            }
         case .probing:
             mainText = "PROBE"
             subText = "inspecting…"
@@ -654,11 +784,15 @@ final class PeelWheelView: NSView {
             let alpha = 0.45 + 0.55 * (0.5 + 0.5 * sin(pulsePhase))
             drawProgressArc(center: center, radius: hubRadius, fraction: 1.0, color: NSColor.white.withAlphaComponent(alpha))
         case .success(let label, let detail):
+            drawCenterIcon = "checkmark.seal.fill"
+            iconTint = PeelTheme.successColor
             mainText = label
             subText = detail
             textColor = PeelTheme.successColor
             drawProgressArc(center: center, radius: hubRadius, fraction: 1.0, color: PeelTheme.successColor)
         case .failed:
+            drawCenterIcon = "xmark.octagon.fill"
+            iconTint = PeelTheme.errorColor
             mainText = "BLOCKED"
             subText = "no file written"
             textColor = PeelTheme.errorColor
@@ -668,39 +802,59 @@ final class PeelWheelView: NSView {
                 mainText = item.label.replacingOccurrences(of: " ▸", with: "")
                 subText = item.subtitle
                 textColor = item.family.accentColor
-                drawProgressArc(center: center, radius: hubRadius, fraction: 1.0, color: item.family.accentColor.withAlphaComponent(0.8))
+                drawProgressArc(center: center, radius: hubRadius, fraction: 1.0, color: item.family.accentColor.withAlphaComponent(0.9))
             }
         }
 
-        // Hub typography (monospaced digits for %!)
-        let mainFont = NSFont.monospacedDigitSystemFont(ofSize: mainText.count > 6 ? 11.5 : 15, weight: .heavy)
-        let mainAttrs: [NSAttributedString.Key: Any] = [.font: mainFont, .foregroundColor: textColor]
-        let mSize = (mainText as NSString).size(withAttributes: mainAttrs)
-        (mainText as NSString).draw(at: NSPoint(x: center.x - mSize.width / 2, y: center.y - 1), withAttributes: mainAttrs)
+        if let symName = drawCenterIcon, let sym = NSImage(systemSymbolName: symName, accessibilityDescription: nil) {
+            let cfg = NSImage.SymbolConfiguration(pointSize: 20, weight: .semibold)
+            if let styled = sym.withSymbolConfiguration(cfg) {
+                let tinted = tintImage(styled, color: iconTint)
+                tinted.draw(in: NSRect(x: center.x - 11, y: center.y + 8, width: 22, height: 22))
+            }
+            let mainFont = NSFont.systemFont(ofSize: 11, weight: .heavy)
+            let mainAttrs: [NSAttributedString.Key: Any] = [.font: mainFont, .foregroundColor: textColor]
+            let mSize = (mainText as NSString).size(withAttributes: mainAttrs)
+            (mainText as NSString).draw(at: NSPoint(x: center.x - mSize.width / 2, y: center.y - 10), withAttributes: mainAttrs)
 
-        let subFont = NSFont.systemFont(ofSize: 9.5, weight: .medium)
-        let subAttrs: [NSAttributedString.Key: Any] = [.font: subFont, .foregroundColor: subColor]
-        let sSize = (subText as NSString).size(withAttributes: subAttrs)
-        (subText as NSString).draw(at: NSPoint(x: center.x - sSize.width / 2, y: center.y - sSize.height - 3), withAttributes: subAttrs)
+            let subFont = NSFont.systemFont(ofSize: 9, weight: .medium)
+            let subAttrs: [NSAttributedString.Key: Any] = [.font: subFont, .foregroundColor: subColor]
+            let sSize = (subText as NSString).size(withAttributes: subAttrs)
+            (subText as NSString).draw(at: NSPoint(x: center.x - sSize.width / 2, y: center.y - 24), withAttributes: subAttrs)
+        } else {
+            let mainFont = NSFont.monospacedDigitSystemFont(ofSize: mainText.count > 6 ? 11.5 : 16, weight: .heavy)
+            let mainAttrs: [NSAttributedString.Key: Any] = [.font: mainFont, .foregroundColor: textColor]
+            let mSize = (mainText as NSString).size(withAttributes: mainAttrs)
+            (mainText as NSString).draw(at: NSPoint(x: center.x - mSize.width / 2, y: center.y), withAttributes: mainAttrs)
+
+            let subFont = NSFont.systemFont(ofSize: 9.5, weight: .medium)
+            let subAttrs: [NSAttributedString.Key: Any] = [.font: subFont, .foregroundColor: subColor]
+            let sSize = (subText as NSString).size(withAttributes: subAttrs)
+            (subText as NSString).draw(at: NSPoint(x: center.x - sSize.width / 2, y: center.y - sSize.height - 3), withAttributes: subAttrs)
+        }
     }
 
-    private func drawTopBadge(center: NSPoint, dark: Bool) {
-        let label = "\(mode.rawValue)  •  \(preset.label)"
+    private func drawTopBadge(center: NSPoint, glassR: CGFloat, dark: Bool) {
+        let label = primaryItems.isEmpty
+            ? "PEEL  •  DROP ANY FILE"
+            : "\(mode.rawValue)  •  \(preset.label)"
         let attrs: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: 9.5, weight: .bold),
-            .foregroundColor: dark ? NSColor.white.withAlphaComponent(0.82) : NSColor.labelColor,
+            .font: NSFont.systemFont(ofSize: 10, weight: .bold),
+            .foregroundColor: dark ? NSColor.white.withAlphaComponent(0.92) : NSColor.labelColor,
             .kern: 0.7,
         ]
         let sz = (label as NSString).size(withAttributes: attrs)
-        let pillW = sz.width + 18
-        let pillH: CGFloat = 18
-        let pillY = center.y + primaryOuter + 24
+        let pillW = sz.width + 22
+        let pillH: CGFloat = 22
+        let maxTop = bounds.height - pillH - 4
+        let pillY = min(maxTop, center.y + glassR + 8)
         let rect = NSRect(x: center.x - pillW / 2, y: pillY, width: pillW, height: pillH)
         let pill = NSBezierPath(roundedRect: rect, xRadius: pillH / 2, yRadius: pillH / 2)
-        (dark ? NSColor.black.withAlphaComponent(0.62) : NSColor.white.withAlphaComponent(0.80)).setFill()
+
+        (dark ? NSColor(srgbRed: 0.08, green: 0.085, blue: 0.11, alpha: 0.90) : NSColor.white.withAlphaComponent(0.92)).setFill()
         pill.fill()
-        mode.badgeColor.withAlphaComponent(0.55).setStroke()
-        pill.lineWidth = 1.0
+        mode.badgeColor.withAlphaComponent(0.70).setStroke()
+        pill.lineWidth = 1.2
         pill.stroke()
         (label as NSString).draw(at: NSPoint(x: rect.midX - sz.width / 2, y: rect.midY - sz.height / 2 + 0.5), withAttributes: attrs)
     }
@@ -710,7 +864,7 @@ final class PeelWheelView: NSView {
         let end = 90.0 - 360.0 * fraction
         p.appendArc(withCenter: center, radius: radius, startAngle: 90, endAngle: end, clockwise: true)
         p.lineCapStyle = .round
-        p.lineWidth = 3.5
+        p.lineWidth = 4.0
         color.setStroke()
         p.stroke()
     }
@@ -718,9 +872,9 @@ final class PeelWheelView: NSView {
     private func drawSpinningArc(center: NSPoint, radius: CGFloat, color: NSColor) {
         let start = (pulsePhase * 55.0).truncatingRemainder(dividingBy: 360)
         let p = NSBezierPath()
-        p.appendArc(withCenter: center, radius: radius, startAngle: -start, endAngle: -start - 105, clockwise: true)
+        p.appendArc(withCenter: center, radius: radius, startAngle: -start, endAngle: -start - 110, clockwise: true)
         p.lineCapStyle = .round
-        p.lineWidth = 3.5
+        p.lineWidth = 4.0
         color.setStroke()
         p.stroke()
     }
@@ -740,5 +894,24 @@ final class PeelWheelView: NSView {
         rect.fill(using: .sourceAtop)
         out.unlockFocus()
         return out
+    }
+}
+
+private extension NSBezierPath {
+    var cgPathCompat: CGPath {
+        let path = CGMutablePath()
+        var points = [CGPoint](repeating: .zero, count: 3)
+        for i in 0..<elementCount {
+            switch element(at: i, associatedPoints: &points) {
+            case .moveTo: path.move(to: points[0])
+            case .lineTo: path.addLine(to: points[0])
+            case .curveTo: path.addCurve(to: points[2], control1: points[0], control2: points[1])
+            case .closePath: path.closeSubpath()
+            case .cubicCurveTo: path.addCurve(to: points[2], control1: points[0], control2: points[1])
+            case .quadraticCurveTo: path.addQuadCurve(to: points[1], control: points[0])
+            @unknown default: break
+            }
+        }
+        return path
     }
 }

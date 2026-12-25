@@ -351,9 +351,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func buildWheelPanel() {
-        let size: CGFloat = 480
+        let w: CGFloat = 500
+        let h: CGFloat = 556
         wheelPanel = NSPanel(
-            contentRect: NSRect(x: 0, y: 0, width: size, height: size),
+            contentRect: NSRect(x: 0, y: 0, width: w, height: h),
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: false
@@ -362,9 +363,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         wheelPanel.backgroundColor = .clear
         wheelPanel.level = .popUpMenu
         wheelPanel.hasShadow = true
+        wheelPanel.isMovableByWindowBackground = true
         wheelPanel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
 
-        wheelView = PeelWheelView(frame: NSRect(x: 0, y: 0, width: size, height: size))
+        let container = NSView(frame: NSRect(x: 0, y: 0, width: w, height: h))
+        container.wantsLayer = true
+        container.layer?.backgroundColor = NSColor.clear.cgColor
+
+        wheelView = PeelWheelView(frame: NSRect(x: 0, y: 36, width: w, height: 520))
         wheelView.onHaptic = { pattern in
             NSHapticFeedbackManager.defaultPerformer.perform(pattern, performanceTime: .now)
         }
@@ -378,11 +384,55 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         wheelView.onClickExecute = { [weak self] item in
             self?.execute(item: item)
         }
+        wheelView.onPickFilesRequested = { [weak self] in
+            self?.pickFilesAction()
+        }
         wheelView.onCancelRequested = { [weak self] in
             self?.cancelOrDismiss()
         }
 
-        wheelPanel.contentView = wheelView
+        // Compact floating glass footer pill: Pick · Hide · Shut Down
+        let pillW: CGFloat = 256
+        let pillH: CGFloat = 30
+        let pill = NSVisualEffectView(frame: NSRect(x: (w - pillW) / 2, y: 6, width: pillW, height: pillH))
+        pill.material = .hudWindow
+        pill.blendingMode = .behindWindow
+        pill.state = .active
+        pill.appearance = NSAppearance(named: .darkAqua)
+        pill.wantsLayer = true
+        pill.layer?.cornerRadius = pillH / 2
+        pill.layer?.borderWidth = 1
+        pill.layer?.borderColor = NSColor.white.withAlphaComponent(0.18).cgColor
+
+        let pickBtn = NSButton(title: "Choose File…", target: self, action: #selector(pickFilesAction))
+        pickBtn.isBordered = false
+        pickBtn.font = NSFont.systemFont(ofSize: 11, weight: .semibold)
+        pickBtn.contentTintColor = .white
+        pickBtn.frame = NSRect(x: 10, y: 4, width: 92, height: 22)
+
+        let hideBtn = NSButton(title: "Hide", target: self, action: #selector(hideWheelAction))
+        hideBtn.isBordered = false
+        hideBtn.font = NSFont.systemFont(ofSize: 11, weight: .medium)
+        hideBtn.contentTintColor = NSColor.white.withAlphaComponent(0.75)
+        hideBtn.frame = NSRect(x: 106, y: 4, width: 48, height: 22)
+
+        let shutBtn = NSButton(title: "⏻ Shut Down", target: self, action: #selector(shutDownAndQuit))
+        shutBtn.isBordered = false
+        shutBtn.font = NSFont.systemFont(ofSize: 11, weight: .semibold)
+        shutBtn.contentTintColor = PeelTheme.errorColor
+        shutBtn.frame = NSRect(x: 158, y: 4, width: 88, height: 22)
+
+        pill.addSubview(pickBtn)
+        pill.addSubview(hideBtn)
+        pill.addSubview(shutBtn)
+
+        container.addSubview(wheelView)
+        container.addSubview(pill)
+        wheelPanel.contentView = container
+    }
+
+    @objc private func hideWheelAction() {
+        dismissWheel()
     }
 
     private func buildStatusItem() {
@@ -593,16 +643,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         // Clamp cleanly inside screen.visibleFrame so wheel never clips on edges/multi-monitor!
-        let size: CGFloat = 480
+        let w: CGFloat = 500
+        let h: CGFloat = 556
         let screen = NSScreen.screens.first { $0.frame.contains(mouse) } ?? NSScreen.main
         var cx = mouse.x
         var cy = mouse.y
         if let vf = screen?.visibleFrame {
-            cx = min(max(cx, vf.minX + size / 2), vf.maxX - size / 2)
-            cy = min(max(cy, vf.minY + size / 2), vf.maxY - size / 2)
+            cx = min(max(cx, vf.minX + w / 2), vf.maxX - w / 2)
+            cy = min(max(cy, vf.minY + h / 2), vf.maxY - h / 2)
         }
         lastAnchor = NSPoint(x: cx, y: cy)
-        wheelPanel.setFrameOrigin(NSPoint(x: cx - size / 2, y: cy - size / 2))
+        wheelPanel.setFrameOrigin(NSPoint(x: cx - w / 2, y: cy - h / 2))
         wheelPanel.orderFrontRegardless()
         wheelView.triggerBloom()
     }
