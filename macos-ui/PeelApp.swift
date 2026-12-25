@@ -865,6 +865,146 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             activeJobWasDestructiveReplaceCandidate = false
             wheelView.visualState = .converting(pct: 5, speed: "copy")
             activeJobID = ipc.mute(paths: paths)
+        case .trimMedia:
+            let src = currentURLs[0]
+            unregisterScopedEscape()
+            wheelPanel.orderOut(nil)
+            let alert = NSAlert()
+            alert.messageText = "Trim \(src.lastPathComponent)"
+            alert.informativeText = "Enter start and end time in seconds (leave end blank to keep until finish)."
+            let stack = NSStackView(frame: NSRect(x: 0, y: 0, width: 240, height: 24))
+            stack.spacing = 8
+            let startF = NSTextField(string: "0")
+            startF.placeholderString = "Start (s)"
+            let endF = NSTextField(string: "")
+            endF.placeholderString = "End (s)"
+            stack.addArrangedSubview(startF)
+            stack.addArrangedSubview(endF)
+            alert.accessoryView = stack
+            alert.addButton(withTitle: "Trim")
+            alert.addButton(withTitle: "Cancel")
+            if alert.runModal() == .alertFirstButtonReturn {
+                let st = max(0, Double(startF.stringValue) ?? 0)
+                let en = endF.stringValue.trimmingCharacters(in: .whitespaces).isEmpty ? nil : Double(endF.stringValue)
+                summonWheel(mode: .tools, near: lastAnchor, isDrag: false)
+                wheelView.visualState = .converting(pct: 5, speed: "trim")
+                activeJobID = ipc.trim(path: src.path, startSecs: st, endSecs: en)
+            } else {
+                summonWheel(mode: .tools, near: lastAnchor, isDrag: false)
+            }
+        case .speedVideo:
+            let src = currentURLs[0]
+            unregisterScopedEscape()
+            wheelPanel.orderOut(nil)
+            let alert = NSAlert()
+            alert.messageText = "Change Speed — \(src.lastPathComponent)"
+            alert.informativeText = "Pick a playback speed (audio pitch stays natural):"
+            let seg = NSSegmentedControl(labels: ["0.5×", "1.25×", "1.5×", "2×"], trackingMode: .selectOne, target: nil, action: nil)
+            seg.selectedSegment = 2
+            seg.frame = NSRect(x: 0, y: 0, width: 240, height: 26)
+            alert.accessoryView = seg
+            alert.addButton(withTitle: "Apply")
+            alert.addButton(withTitle: "Cancel")
+            if alert.runModal() == .alertFirstButtonReturn {
+                let factor = [0.5, 1.25, 1.5, 2.0][max(0, min(3, seg.selectedSegment))]
+                summonWheel(mode: .tools, near: lastAnchor, isDrag: false)
+                wheelView.visualState = .converting(pct: 5, speed: "\(factor)×")
+                activeJobID = ipc.speed(path: src.path, factor: factor)
+            } else {
+                summonWheel(mode: .tools, near: lastAnchor, isDrag: false)
+            }
+        case .snapshotVideo:
+            let src = currentURLs[0]
+            wheelView.visualState = .verifying
+            activeJobID = ipc.snapshot(path: src.path, atSecs: 0.5)
+        case .normalizeAudio:
+            let src = currentURLs[0]
+            wheelView.visualState = .converting(pct: 10, speed: "LUFS")
+            activeJobID = ipc.normalize(path: src.path)
+        case .visualizeAudio:
+            let src = currentURLs[0]
+            wheelView.visualState = .converting(pct: 10, speed: "wave")
+            activeJobID = ipc.visualize(path: src.path)
+        case .stampPDF:
+            let src = currentURLs[0]
+            let stem = src.deletingPathExtension().lastPathComponent
+            let outURL = src.deletingLastPathComponent().appendingPathComponent("\(stem)-stamped.pdf")
+            unregisterScopedEscape()
+            wheelPanel.orderOut(nil)
+            let df = DateFormatter()
+            df.dateFormat = "d MMM yyyy"
+            let alert = NSAlert()
+            alert.messageText = "Stamp Watermark — \(src.lastPathComponent)"
+            alert.informativeText = "Diagonal stamp applied across every page (original PDF untouched)."
+            let tf = NSTextField(string: "FOR KYC ONLY — \(df.string(from: Date()).uppercased())")
+            tf.frame = NSRect(x: 0, y: 0, width: 300, height: 24)
+            alert.accessoryView = tf
+            alert.addButton(withTitle: "Stamp PDF")
+            alert.addButton(withTitle: "Cancel")
+            if alert.runModal() == .alertFirstButtonReturn {
+                let text = tf.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+                summonWheel(mode: .convert, near: lastAnchor, isDrag: false)
+                wheelView.visualState = .verifying
+                DispatchQueue.global(qos: .userInitiated).async {
+                    let res = PeelIPCClient.runNativeHelper(args: ["watermark-pdf", "--input", src.path, "--output", outURL.path, "--text", text])
+                    DispatchQueue.main.async {
+                        self.dismissWheel()
+                        if res.code == 0 {
+                            self.toast.show(title: outURL.lastPathComponent, subtitle: "Watermark stamped & verified", isSuccess: true, outputPath: outURL.path, duration: self.settings.toastDurationSecs, anchor: self.lastAnchor)
+                        } else {
+                            self.toast.show(title: "Stamp failed", subtitle: "Original PDF untouched", isSuccess: false, outputPath: nil, errorDetail: res.stderr, anchor: self.lastAnchor)
+                        }
+                    }
+                }
+            } else {
+                summonWheel(mode: .convert, near: lastAnchor, isDrag: false)
+            }
+        case .lockPDF:
+            let src = currentURLs[0]
+            let stem = src.deletingPathExtension().lastPathComponent
+            let outURL = src.deletingLastPathComponent().appendingPathComponent("\(stem)-locked.pdf")
+            unregisterScopedEscape()
+            wheelPanel.orderOut(nil)
+            let alert = NSAlert()
+            alert.messageText = "Lock PDF — \(src.lastPathComponent)"
+            alert.informativeText = "Set a password to protect a new copy (original stays unlocked):"
+            let pw = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
+            alert.accessoryView = pw
+            alert.addButton(withTitle: "Lock Copy")
+            alert.addButton(withTitle: "Cancel")
+            if alert.runModal() == .alertFirstButtonReturn, !pw.stringValue.isEmpty {
+                let pass = pw.stringValue
+                summonWheel(mode: .convert, near: lastAnchor, isDrag: false)
+                wheelView.visualState = .verifying
+                DispatchQueue.global(qos: .userInitiated).async {
+                    let res = PeelIPCClient.runNativeHelper(args: ["lock-pdf", "--input", src.path, "--output", outURL.path, "--password", pass])
+                    DispatchQueue.main.async {
+                        self.dismissWheel()
+                        if res.code == 0 {
+                            self.toast.show(title: outURL.lastPathComponent, subtitle: "Password protected & verified", isSuccess: true, outputPath: outURL.path, duration: self.settings.toastDurationSecs, anchor: self.lastAnchor)
+                        } else {
+                            self.toast.show(title: "Lock failed", subtitle: "Original PDF untouched", isSuccess: false, outputPath: nil, errorDetail: res.stderr, anchor: self.lastAnchor)
+                        }
+                    }
+                }
+            } else {
+                summonWheel(mode: .convert, near: lastAnchor, isDrag: false)
+            }
+        case .pdfToImages:
+            let src = currentURLs[0]
+            let outDir = src.deletingLastPathComponent().appendingPathComponent("\(src.deletingPathExtension().lastPathComponent)-images")
+            wheelView.visualState = .verifying
+            DispatchQueue.global(qos: .userInitiated).async {
+                let res = PeelIPCClient.runNativeHelper(args: ["pdf-to-images", "--input", src.path, "--output-dir", outDir.path, "--format", "png"])
+                DispatchQueue.main.async {
+                    self.dismissWheel()
+                    if res.code == 0 {
+                        self.toast.show(title: outDir.lastPathComponent, subtitle: "PDF pages saved as PNGs", isSuccess: true, outputPath: outDir.path, duration: self.settings.toastDurationSecs, anchor: self.lastAnchor)
+                    } else {
+                        self.toast.show(title: "Export failed", subtitle: "Original PDF untouched", isSuccess: false, outputPath: nil, errorDetail: res.stderr, anchor: self.lastAnchor)
+                    }
+                }
+            }
         case .extractArchive:
             activeJobWasDestructiveReplaceCandidate = false
             wheelView.visualState = .verifying

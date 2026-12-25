@@ -1,7 +1,7 @@
 <div align="center">
   <img src="docs/assets/icon.png" width="124" height="124" alt="Peel App Icon" />
   <h1>Peel</h1>
-  <p><strong>The effortless, private file converter &amp; shrinker for Mac — right where you work.</strong></p>
+  <p><strong>A fast, private file converter &amp; shrinker for Mac — right where you work.</strong></p>
   <p>Convert, shrink, mute, zip, merge PDFs, and clean private metadata in seconds.<br />No websites. No uploading. No subscriptions. 100% free &amp; offline.</p>
 
   <p>
@@ -114,8 +114,8 @@ curl -fsSL https://raw.githubusercontent.com/debajyotiadhikari/peel/main/install
 Checks Homebrew tools (`ffmpeg`, `webp`, `exiftool`), downloads the latest release, **verifies its SHA-256 checksum**, installs `/Applications/Peel.app`, links `/opt/homebrew/bin/peel`, and launches silently into your menu bar.
 
 ### Option 2: Download Self-Contained `.dmg` or `.zip` (100% Zero Setup!)
-- Grab **`Peel-2.1.0-arm64.dmg`** (drag Peel to Applications) — **`ffmpeg`, `ffprobe`, `cwebp`, and `exiftool` are ALL bundled inside!** No Homebrew, no Terminal, zero extra installs needed on a brand-new Apple Silicon Mac.
-- Also available as **`Peel-2.1.0-arm64.zip`** or standalone CLI on **[GitHub Releases](https://github.com/debajyotiadhikari/peel/releases/latest)**.
+- Grab **`Peel-2.4.0-arm64.dmg`** (drag Peel to Applications) — **`ffmpeg`, `ffprobe`, `cwebp`, and `exiftool` are ALL bundled inside!** No Homebrew, no Terminal, zero extra installs needed on a brand-new Apple Silicon Mac.
+- Also available as **`Peel-2.4.0-arm64.zip`** or standalone CLI on **[GitHub Releases](https://github.com/debajyotiadhikari/peel/releases/latest)**.
 - *First launch note:* Peel is currently ad-hoc signed (no paid Apple Developer ID yet). If macOS warns on a browser download, open **System Settings → Privacy & Security → Open Anyway**, or use Option 1 above.
 - *Third-party licenses:* See [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
 

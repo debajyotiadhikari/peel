@@ -1,6 +1,6 @@
 # Contributing to Peel
 
-Thank you for helping make Peel better! Every change should uphold our core guarantee: **no broken, corrupt, or silently wrong files ever reach disk — and zero-setup builds must stay effortless for everyday Mac users.**
+Thank you for helping make Peel better. The main rule is simple: **no broken, corrupt, or silently wrong files should ever reach disk**, and release builds should run on a fresh Mac without Homebrew.
 
 ## Local Development (macOS Apple Silicon)
 
@@ -22,7 +22,7 @@ open build/Peel.app
 4. Add post-conversion validation in `crates/core-engine/src/verify.rs`.
 5. Keep every primary radial wheel **≤ 7 calm rounded petals** (use context-aware visibility and progressive disclosure into studio windows — never clutter the wheel).
 6. Test **both** valid output **and** corrupt/empty rejection with zero leftover `.peel-tmp-*` or `peel-pass-*` files.
-7. Run the zero-setup check (`env -i PATH=/usr/bin:/bin HOME=/tmp ./build/Peel.app/Contents/MacOS/peel doctor --json`), `cargo test --workspace`, and `./scripts/build_app.sh` with **zero compiler warnings**.
+7. Run the standalone check (`env -i PATH=/usr/bin:/bin HOME=/tmp ./build/Peel.app/Contents/MacOS/peel doctor --json`), `cargo test --workspace`, and `./scripts/build_app.sh` with no compiler warnings.
 
 ## Release Documentation Checklist (Required on Every Version Push)
 

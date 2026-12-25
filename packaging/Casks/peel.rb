@@ -1,5 +1,5 @@
 cask "peel" do
-  version "2.1.0"
+  version "2.4.0"
   sha256 :no_check # Replace with SHA-256 from release SHA256SUMS.txt
 
   url "https://github.com/debajyotiadhikari/peel/releases/download/v#{version}/Peel-#{version}-arm64.dmg"

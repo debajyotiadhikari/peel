@@ -2,6 +2,16 @@
 
 All notable changes to Peel are documented here (Keep a Changelog format).
 
+## [2.4.0] - 2026-12-26
+### Added
+- **Video tools:** `trim` (fast stream copy with automatic frame-accurate re-encode fallback), `speed` (`0.25×–4.0×` with pitch-preserving `atempo` chain), and `snapshot` (full-res PNG frame).
+- **Audio tools:** `normalize` (`loudnorm` `-16 LUFS`), and `visualize` (waveform MP4).
+- **PDF tools:** `watermark-pdf` (diagonal stamp preserving vector pages), `lock-pdf`, `unlock-pdf` (writes clean unencrypted document), and `pdf-to-images` (2× PNG/JPG).
+- **Folder & design tools:** `scan-folder` (read-only space-savings preview), `optimize-svg` (lossless comment/metadata/whitespace cleanup), `inspect-psd` (read-only PSD/PSB header summary), `clean-names` (lowercase kebab-case renamer), `md-html` (Markdown to HTML), and `table` (`CSV ↔ TSV` quote-aware converter).
+### Fixed
+- Fixed `trim` dropping the video track on short single-keyframe clips by falling back to frame-accurate re-encoding when stream copy produces no video stream.
+- Fixed `unlock-pdf` retaining original encryption metadata by copying unlocked pages into a fresh `PDFDocument`.
+
 ## [2.1.0] - 2026-12-25
 ### Added
 - **Self-contained app bundle:** `scripts/bundle_media_deps.py` bundles `ffmpeg`, `ffprobe`, `cwebp`, all 24 relocated `@loader_path` Mach-O dylibs, and standalone Perl `exiftool` inside `Peel.app/Contents/Resources/vendor/`. Verified working with `env -i PATH=/usr/bin:/bin` (no Homebrew needed). Added `THIRD_PARTY_LICENSES.md`.

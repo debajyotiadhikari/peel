@@ -502,6 +502,244 @@ pub fn subtitle_to_txt(src: &Path, dst: &Path) -> Result<(), ConversionError> {
     Ok(())
 }
 
+/// Lossless SVG optimizer: strips XML comments, editor metadata blocks, and collapses redundant whitespace.
+pub fn optimize_svg(src: &Path, dst: &Path) -> Result<(), ConversionError> {
+    let raw = std::fs::read_to_string(src)?;
+    if !raw.contains("<svg") {
+        return Err(ConversionError::EngineFailed {
+            engine: "pure-svg",
+            detail: "input is not a valid SVG document".into(),
+        });
+    }
+    // Strip <!-- ... --> comments
+    let mut s = String::with_capacity(raw.len());
+    let mut rest = raw.as_str();
+    while let Some(start) = rest.find("<!--") {
+        s.push_str(&rest[..start]);
+        if let Some(end) = rest[start + 4..].find("-->") {
+            rest = &rest[start + 4 + end + 3..];
+        } else {
+            rest = "";
+            break;
+        }
+    }
+    s.push_str(rest);
+
+    // Strip <metadata>...</metadata> blocks
+    let mut cleaned = String::with_capacity(s.len());
+    let mut cur = s.as_str();
+    while let Some(start) = cur.find("<metadata") {
+        cleaned.push_str(&cur[..start]);
+        if let Some(end) = cur[start..].find("</metadata>") {
+            cur = &cur[start + end + "</metadata>".len()..];
+        } else {
+            cur = &cur[start..];
+            break;
+        }
+    }
+    cleaned.push_str(cur);
+
+    // Collapse inter-tag whitespace safely
+    let mut out = String::with_capacity(cleaned.len());
+    let mut last_gt = false;
+    let mut pending_ws = false;
+    for ch in cleaned.chars() {
+        if ch.is_whitespace() {
+            pending_ws = true;
+            continue;
+        }
+        if pending_ws && !(last_gt && ch == '<') {
+            out.push(' ');
+        }
+        pending_ws = false;
+        out.push(ch);
+        last_gt = ch == '>';
+    }
+    std::fs::write(dst, out.trim())?;
+    Ok(())
+}
+
+/// Produce a clean web/filename-safe stem while preserving the file extension.
+pub fn clean_filename(name: &str) -> String {
+    let (stem, ext) = match name.rfind('.') {
+        Some(i) if i > 0 => (&name[..i], Some(&name[i + 1..])),
+        _ => (name, None),
+    };
+    let mut out = String::with_capacity(stem.len());
+    let mut last_dash = false;
+    for ch in stem.chars() {
+        if ch.is_ascii_alphanumeric() {
+            out.push(ch.to_ascii_lowercase());
+            last_dash = false;
+        } else if !last_dash && !out.is_empty() {
+            out.push('-');
+            last_dash = true;
+        }
+    }
+    let clean_stem = out.trim_matches('-');
+    let final_stem = if clean_stem.is_empty() { "file" } else { clean_stem };
+    match ext {
+        Some(e) if !e.is_empty() => format!("{final_stem}.{}", e.to_ascii_lowercase()),
+        _ => final_stem.to_string(),
+    }
+}
+
+/// Convert Markdown into a clean standalone HTML5 document (zero external dependencies).
+pub fn markdown_to_html(src: &Path, dst: &Path) -> Result<(), ConversionError> {
+    let raw = std::fs::read_to_string(src)?;
+    let mut body = String::with_capacity(raw.len() * 2);
+    let mut in_code = false;
+    let mut in_list = false;
+
+    let esc = |s: &str| {
+        s.replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;")
+    };
+
+    for line in raw.lines() {
+        let trimmed = line.trim_end();
+        if trimmed.starts_with("```") {
+            if in_list { body.push_str("</ul>\n"); in_list = false; }
+            if in_code {
+                body.push_str("</code></pre>\n");
+                in_code = false;
+            } else {
+                body.push_str("<pre><code>");
+                in_code = true;
+            }
+            continue;
+        }
+        if in_code {
+            body.push_str(&esc(line));
+            body.push('\n');
+            continue;
+        }
+        if trimmed.is_empty() {
+            if in_list { body.push_str("</ul>\n"); in_list = false; }
+            continue;
+        }
+        if let Some(rest) = trimmed.strip_prefix("### ") {
+            if in_list { body.push_str("</ul>\n"); in_list = false; }
+            body.push_str(&format!("<h3>{}</h3>\n", esc(rest)));
+        } else if let Some(rest) = trimmed.strip_prefix("## ") {
+            if in_list { body.push_str("</ul>\n"); in_list = false; }
+            body.push_str(&format!("<h2>{}</h2>\n", esc(rest)));
+        } else if let Some(rest) = trimmed.strip_prefix("# ") {
+            if in_list { body.push_str("</ul>\n"); in_list = false; }
+            body.push_str(&format!("<h1>{}</h1>\n", esc(rest)));
+        } else if let Some(rest) = trimmed.strip_prefix("> ") {
+            if in_list { body.push_str("</ul>\n"); in_list = false; }
+            body.push_str(&format!("<blockquote>{}</blockquote>\n", esc(rest)));
+        } else if let Some(rest) = trimmed.strip_prefix("- ").or_else(|| trimmed.strip_prefix("* ")) {
+            if !in_list { body.push_str("<ul>\n"); in_list = true; }
+            body.push_str(&format!("  <li>{}</li>\n", esc(rest)));
+        } else if trimmed == "---" || trimmed == "***" {
+            if in_list { body.push_str("</ul>\n"); in_list = false; }
+            body.push_str("<hr />\n");
+        } else {
+            if in_list { body.push_str("</ul>\n"); in_list = false; }
+            body.push_str(&format!("<p>{}</p>\n", esc(trimmed)));
+        }
+    }
+    if in_list { body.push_str("</ul>\n"); }
+    if in_code { body.push_str("</code></pre>\n"); }
+
+    let html = format!(
+        "<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><style>body{{font-family:-apple-system,BlinkMacSystemFont,sans-serif;max-width:740px;margin:40px auto;padding:0 20px;line-height:1.6;color:#1d1d1f}}pre{{background:#f5f5f7;padding:14px;border-radius:10px;overflow-x:auto}}blockquote{{border-left:3px solid #FF5E1A;margin:1em 0;padding-left:14px;color:#555}}</style></head><body>\n{body}</body></html>\n"
+    );
+    std::fs::write(dst, html)?;
+    Ok(())
+}
+
+/// Convert delimiter-separated text (CSV <-> TSV) with proper quote handling.
+pub fn convert_delimited(src: &Path, dst: &Path, from_delim: char, to_delim: char) -> Result<(), ConversionError> {
+    let raw = std::fs::read_to_string(src)?;
+    let mut out = String::with_capacity(raw.len());
+    for line in raw.lines() {
+        let mut fields = Vec::new();
+        let mut cur = String::new();
+        let mut in_quotes = false;
+        let mut chars = line.chars().peekable();
+        while let Some(ch) = chars.next() {
+            if ch == '"' {
+                if in_quotes && chars.peek() == Some(&'"') {
+                    cur.push('"');
+                    chars.next();
+                } else {
+                    in_quotes = !in_quotes;
+                }
+            } else if ch == from_delim && !in_quotes {
+                fields.push(std::mem::take(&mut cur));
+            } else {
+                cur.push(ch);
+            }
+        }
+        fields.push(cur);
+        let row: Vec<String> = fields
+            .into_iter()
+            .map(|f| {
+                if f.contains(to_delim) || f.contains('"') {
+                    format!("\"{}\"", f.replace('"', "\"\""))
+                } else {
+                    f
+                }
+            })
+            .collect();
+        out.push_str(&row.join(&to_delim.to_string()));
+        out.push('\n');
+    }
+    std::fs::write(dst, out)?;
+    Ok(())
+}
+
+/// Read-only PSD/PSB header summary (zero modification to Adobe master files).
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct PsdInfo {
+    pub version: u16, // 1 = PSD, 2 = PSB
+    pub width: u32,
+    pub height: u32,
+    pub channels: u16,
+    pub bit_depth: u16,
+    pub color_mode: &'static str,
+}
+
+pub fn inspect_psd_header(src: &Path) -> Result<PsdInfo, ConversionError> {
+    let mut f = File::open(src)?;
+    let mut hdr = [0u8; 26];
+    f.read_exact(&mut hdr)?;
+    if &hdr[0..4] != b"8BPS" {
+        return Err(ConversionError::EngineFailed {
+            engine: "pure-psd",
+            detail: "invalid PSD/PSB signature (expected 8BPS)".into(),
+        });
+    }
+    let version = u16::from_be_bytes([hdr[4], hdr[5]]);
+    if version != 1 && version != 2 {
+        return Err(ConversionError::EngineFailed {
+            engine: "pure-psd",
+            detail: format!("unsupported PSD version: {version}"),
+        });
+    }
+    let channels = u16::from_be_bytes([hdr[12], hdr[13]]);
+    let height = u32::from_be_bytes([hdr[14], hdr[15], hdr[16], hdr[17]]);
+    let width = u32::from_be_bytes([hdr[18], hdr[19], hdr[20], hdr[21]]);
+    let bit_depth = u16::from_be_bytes([hdr[22], hdr[23]]);
+    let mode_num = u16::from_be_bytes([hdr[24], hdr[25]]);
+    let color_mode = match mode_num {
+        0 => "Bitmap",
+        1 => "Grayscale",
+        2 => "Indexed",
+        3 => "RGB",
+        4 => "CMYK",
+        7 => "Multichannel",
+        8 => "Duotone",
+        9 => "Lab",
+        _ => "Unknown",
+    };
+    Ok(PsdInfo { version, width, height, channels, bit_depth, color_mode })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -570,6 +808,58 @@ mod tests {
         std::fs::write(&vtt, "WEBVTT\n\nNOTE ignore me\n\n00:00:01.000 --> 00:00:02.500\nHello world\n\n00:00:03.000 --> 00:00:04.000\nSecond line\n").unwrap();
         subtitle_to_txt(&vtt, &txt).unwrap();
         assert_eq!(std::fs::read_to_string(&txt).unwrap(), "Hello world\n\nSecond line\n");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn optimizes_svg_and_cleans_filenames() {
+        let dir = temp_test_dir("svg");
+        let src = dir.join("icon.svg");
+        let dst = dir.join("icon.min.svg");
+        std::fs::write(&src, "<!-- comment -->\n<svg xmlns=\"http://www.w3.org/2000/svg\">\n  <metadata><rdf>junk</rdf></metadata>\n  <circle cx=\"10\" cy=\"10\" r=\"5\"/>\n</svg>\n").unwrap();
+        optimize_svg(&src, &dst).unwrap();
+        let res = std::fs::read_to_string(&dst).unwrap();
+        assert!(!res.contains("comment"));
+        assert!(!res.contains("metadata"));
+        assert!(res.contains("<circle"));
+        let _ = std::fs::remove_dir_all(&dir);
+
+        assert_eq!(clean_filename("Screenshot 2026-12-25 at 9.42.11 PM.PNG"), "screenshot-2026-12-25-at-9-42-11-pm.png");
+    }
+
+    #[test]
+    fn converts_markdown_csv_tsv_and_inspects_psd() {
+        let dir = temp_test_dir("v24");
+        let md = dir.join("note.md");
+        let html = dir.join("note.html");
+        std::fs::write(&md, "# Hello\n\n- One\n- Two\n\n> Quote\n").unwrap();
+        markdown_to_html(&md, &html).unwrap();
+        let h = std::fs::read_to_string(&html).unwrap();
+        assert!(h.contains("<h1>Hello</h1>") && h.contains("<li>One</li>") && h.contains("<blockquote>Quote</blockquote>"));
+
+        let csv = dir.join("a.csv");
+        let tsv = dir.join("a.tsv");
+        let csv2 = dir.join("b.csv");
+        std::fs::write(&csv, "name,note\n\"Ada, L.\",ok\n").unwrap();
+        convert_delimited(&csv, &tsv, ',', '\t').unwrap();
+        let t = std::fs::read_to_string(&tsv).unwrap();
+        assert!(t.contains("Ada, L.\tok"));
+        convert_delimited(&tsv, &csv2, '\t', ',').unwrap();
+        assert!(std::fs::read_to_string(&csv2).unwrap().contains("\"Ada, L.\",ok"));
+
+        let psd = dir.join("mock.psd");
+        let mut hdr = vec![0u8; 26];
+        hdr[0..4].copy_from_slice(b"8BPS");
+        hdr[4..6].copy_from_slice(&1u16.to_be_bytes());
+        hdr[12..14].copy_from_slice(&4u16.to_be_bytes());
+        hdr[14..18].copy_from_slice(&1080u32.to_be_bytes());
+        hdr[18..22].copy_from_slice(&1920u32.to_be_bytes());
+        hdr[22..24].copy_from_slice(&8u16.to_be_bytes());
+        hdr[24..26].copy_from_slice(&3u16.to_be_bytes());
+        std::fs::write(&psd, &hdr).unwrap();
+        let info = inspect_psd_header(&psd).unwrap();
+        assert_eq!((info.width, info.height, info.color_mode), (1920, 1080, "RGB"));
+
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -9,3 +9,4 @@ core-engine = { path = "../core-engine" }
 zip.workspace = true
 tar.workspace = true
 flate2.workspace = true
+serde.workspace = true

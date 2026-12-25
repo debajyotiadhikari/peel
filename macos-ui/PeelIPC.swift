@@ -170,6 +170,28 @@ final class PeelIPCClient: @unchecked Sendable {
         send(["cmd": "sub_txt", "paths": paths])
     }
 
+    func trim(path: String, startSecs: Double, endSecs: Double?) -> UInt64 {
+        var body: [String: Any] = ["cmd": "trim", "paths": [path], "start_secs": startSecs]
+        if let endSecs { body["end_secs"] = endSecs }
+        return send(body)
+    }
+
+    func speed(path: String, factor: Double) -> UInt64 {
+        send(["cmd": "speed", "paths": [path], "factor": factor])
+    }
+
+    func snapshot(path: String, atSecs: Double) -> UInt64 {
+        send(["cmd": "snapshot", "paths": [path], "start_secs": atSecs])
+    }
+
+    func normalize(path: String) -> UInt64 {
+        send(["cmd": "normalize", "paths": [path]])
+    }
+
+    func visualize(path: String) -> UInt64 {
+        send(["cmd": "visualize", "paths": [path]])
+    }
+
     func compress(paths: [String], preset: PeelPreset) -> UInt64 {
         send(["cmd": "compress", "paths": paths, "preset": preset.rawValue])
     }

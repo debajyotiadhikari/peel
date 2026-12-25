@@ -463,10 +463,158 @@ func runOCR(args: [String]) throws {
     print(String(data: data, encoding: .utf8) ?? "{\"text\":\"\"}")
 }
 
+func watermarkPDF(args: [String]) throws {
+    guard let inputPath = argValue("--input", in: args),
+          let outputPath = argValue("--output", in: args),
+          let text = argValue("--text", in: args),
+          !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    else {
+        throw HelperError.message("usage: watermark-pdf --input <src.pdf> --output <dst.pdf> --text \"FOR KYC ONLY\"")
+    }
+    let inURL = URL(fileURLWithPath: inputPath)
+    let outURL = URL(fileURLWithPath: outputPath)
+    guard let doc = PDFDocument(url: inURL), !doc.isLocked, doc.pageCount > 0 else {
+        throw HelperError.message("Unable to open unlocked PDF: \(inputPath)")
+    }
+
+    guard let pdfCtx = CGContext(outURL as CFURL, mediaBox: nil, nil) else {
+        throw HelperError.message("Failed to create output PDF context")
+    }
+
+    for i in 0..<doc.pageCount {
+        guard let page = doc.page(at: i) else { continue }
+        var box = page.bounds(for: .cropBox)
+        pdfCtx.beginPage(mediaBox: &box)
+        page.draw(with: .cropBox, to: pdfCtx)
+
+        // Diagonal translucent stamp preserving original crisp vector text underneath!
+        pdfCtx.saveGState()
+        pdfCtx.translateBy(x: box.midX, y: box.midY)
+        pdfCtx.rotate(by: -0.58) // ~-33 degrees
+        let fontSize = max(24, min(box.width, box.height) * 0.068)
+        let attrs: [NSAttributedString.Key: Any] = [
+            .font: NSFont.boldSystemFont(ofSize: fontSize),
+            .foregroundColor: NSColor(srgbRed: 0.90, green: 0.16, blue: 0.12, alpha: 0.30),
+        ]
+        let ns = NSAttributedString(string: text, attributes: attrs)
+        let sz = ns.size()
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: pdfCtx, flipped: false)
+        ns.draw(at: NSPoint(x: -sz.width / 2, y: -sz.height / 2))
+        NSGraphicsContext.restoreGraphicsState()
+        pdfCtx.restoreGState()
+
+        pdfCtx.endPage()
+    }
+    pdfCtx.closePDF()
+
+    guard let check = PDFDocument(url: outURL), check.pageCount == doc.pageCount else {
+        throw HelperError.message("Watermarked PDF failed page-count verification")
+    }
+    let json = try JSONSerialization.data(withJSONObject: ["output": outURL.path, "pages": check.pageCount])
+    print(String(data: json, encoding: .utf8) ?? "{}")
+}
+
+func lockPDF(args: [String]) throws {
+    guard let inputPath = argValue("--input", in: args),
+          let outputPath = argValue("--output", in: args),
+          let password = argValue("--password", in: args),
+          !password.isEmpty
+    else {
+        throw HelperError.message("usage: lock-pdf --input <src.pdf> --output <dst.pdf> --password <pass>")
+    }
+    guard let doc = PDFDocument(url: URL(fileURLWithPath: inputPath)), !doc.isLocked else {
+        throw HelperError.message("Unable to open unlocked PDF")
+    }
+    let outURL = URL(fileURLWithPath: outputPath)
+    let ok = doc.write(to: outURL, withOptions: [
+        PDFDocumentWriteOption.userPasswordOption: password,
+        PDFDocumentWriteOption.ownerPasswordOption: password,
+    ])
+    guard ok, let check = PDFDocument(url: outURL), check.isLocked else {
+        throw HelperError.message("Failed to write password-protected PDF")
+    }
+    print("{\"output\":\"locked\",\"locked\":true}")
+}
+
+func unlockPDF(args: [String]) throws {
+    guard let inputPath = argValue("--input", in: args),
+          let outputPath = argValue("--output", in: args),
+          let password = argValue("--password", in: args)
+    else {
+        throw HelperError.message("usage: unlock-pdf --input <src.pdf> --output <dst.pdf> --password <pass>")
+    }
+    guard let doc = PDFDocument(url: URL(fileURLWithPath: inputPath)) else {
+        throw HelperError.message("Unable to open PDF")
+    }
+    if doc.isLocked && !doc.unlock(withPassword: password) {
+        throw HelperError.message("Incorrect PDF password")
+    }
+    // Copy unlocked pages into a fresh PDFDocument so PDFKit drops original encryption metadata!
+    let cleanDoc = PDFDocument()
+    for i in 0..<doc.pageCount {
+        if let page = doc.page(at: i) {
+            cleanDoc.insert(page, at: cleanDoc.pageCount)
+        }
+    }
+    let outURL = URL(fileURLWithPath: outputPath)
+    guard cleanDoc.write(to: outURL), let check = PDFDocument(url: outURL), !check.isLocked, check.pageCount == doc.pageCount else {
+        throw HelperError.message("Failed to save unlocked PDF")
+    }
+    let json = try JSONSerialization.data(withJSONObject: ["output": outURL.path, "pages": check.pageCount])
+    print(String(data: json, encoding: .utf8) ?? "{}")
+}
+
+func pdfToImages(args: [String]) throws {
+    guard let inputPath = argValue("--input", in: args),
+          let outDirPath = argValue("--output-dir", in: args)
+    else {
+        throw HelperError.message("usage: pdf-to-images --input <src.pdf> --output-dir <dir> [--format png|jpg]")
+    }
+    let fmt = (argValue("--format", in: args) ?? "png").lowercased()
+    let isJPG = (fmt == "jpg" || fmt == "jpeg")
+    let outType = isJPG ? UTType.jpeg : UTType.png
+    let ext = isJPG ? "jpg" : "png"
+
+    let srcURL = URL(fileURLWithPath: inputPath)
+    guard let doc = PDFDocument(url: srcURL), !doc.isLocked, doc.pageCount > 0 else {
+        throw HelperError.message("Unable to open unlocked PDF")
+    }
+    let outDir = URL(fileURLWithPath: outDirPath)
+    try FileManager.default.createDirectory(at: outDir, withIntermediateDirectories: true)
+    let stem = srcURL.deletingPathExtension().lastPathComponent
+    let cs = CGColorSpace(name: CGColorSpace.sRGB)!
+    var outputs: [String] = []
+
+    for i in 0..<doc.pageCount {
+        guard let page = doc.page(at: i) else { continue }
+        let bounds = page.bounds(for: .cropBox)
+        let scale: CGFloat = 2.0
+        let w = max(1, Int(bounds.width * scale))
+        let h = max(1, Int(bounds.height * scale))
+        let alpha: CGImageAlphaInfo = isJPG ? .noneSkipLast : .premultipliedLast
+        guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: cs, bitmapInfo: alpha.rawValue) else {
+            throw HelperError.message("Failed to allocate image context")
+        }
+        ctx.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
+        ctx.fill(CGRect(x: 0, y: 0, width: w, height: h))
+        ctx.scaleBy(x: scale, y: scale)
+        ctx.translateBy(x: -bounds.origin.x, y: -bounds.origin.y)
+        page.draw(with: .cropBox, to: ctx)
+        guard let cg = ctx.makeImage() else { continue }
+        let fileURL = outDir.appendingPathComponent(String(format: "%@-page-%02d.%@", stem, i + 1, ext))
+        guard let dest = CGImageDestinationCreateWithURL(fileURL as CFURL, outType.identifier as CFString, 1, nil) else { continue }
+        CGImageDestinationAddImage(dest, cg, isJPG ? [kCGImageDestinationLossyCompressionQuality: 0.90] as CFDictionary : nil)
+        if CGImageDestinationFinalize(dest) { outputs.append(fileURL.path) }
+    }
+    let json = try JSONSerialization.data(withJSONObject: ["outputs": outputs])
+    print(String(data: json, encoding: .utf8) ?? "{}")
+}
+
 // Entrypoint
 let cliArgs = Array(CommandLine.arguments.dropFirst())
 guard let cmd = cliArgs.first else {
-    fputs("peel-native: missing subcommand (convert-image | verify-pdf | compress-pdf | merge-pdfs | split-pdf | read-qr | remove-bg | ocr)\n", stderr)
+    fputs("peel-native: missing subcommand\n", stderr)
     exit(2)
 }
 
@@ -477,6 +625,10 @@ do {
     case "compress-pdf": try compressPDF(args: Array(cliArgs.dropFirst()))
     case "merge-pdfs": try mergePDFs(args: Array(cliArgs.dropFirst()))
     case "split-pdf": try splitPDF(args: Array(cliArgs.dropFirst()))
+    case "watermark-pdf": try watermarkPDF(args: Array(cliArgs.dropFirst()))
+    case "lock-pdf": try lockPDF(args: Array(cliArgs.dropFirst()))
+    case "unlock-pdf": try unlockPDF(args: Array(cliArgs.dropFirst()))
+    case "pdf-to-images": try pdfToImages(args: Array(cliArgs.dropFirst()))
     case "read-qr": try readQR(args: Array(cliArgs.dropFirst()))
     case "remove-bg": try removeBackground(args: Array(cliArgs.dropFirst()))
     case "ocr": try runOCR(args: Array(cliArgs.dropFirst()))

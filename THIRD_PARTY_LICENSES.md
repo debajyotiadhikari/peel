@@ -1,6 +1,6 @@
 # Third-Party Notices & Licenses
 
-Peel itself is MIT-licensed (see `LICENSE`). To provide a **100% zero-setup experience** on Apple Silicon Macs without requiring Homebrew, `Peel.app` bundles unmodified third-party open-source media binaries inside `Peel.app/Contents/Resources/vendor/`:
+Peel itself is MIT-licensed (see `LICENSE`). So it works on Apple Silicon Macs without requiring Homebrew, `Peel.app` bundles unmodified third-party open-source media binaries inside `Peel.app/Contents/Resources/vendor/`:
 
 ## 1. FFmpeg & FFprobe (and linked codecs)
 - **Project:** https://ffmpeg.org/

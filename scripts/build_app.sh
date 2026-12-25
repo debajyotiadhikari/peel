@@ -29,7 +29,7 @@ swiftc -O \
   "$ROOT/macos-ui/peel-native.swift" \
   -o "$BUILD/peel-native"
 
-echo "==> 4/5 Compiling Peel.app v2.1.0 (Zero-Setup Self-Contained + AC-3 Icon + Everyday Tools)..."
+echo "==> 4/5 Compiling Peel.app v2.4.0..."
 rm -rf "$APP_DIR"
 mkdir -p "$MACOS" "$RESOURCES"
 cp "$ROOT/target/release/peel" "$MACOS/peel"
@@ -74,9 +74,9 @@ cat > "$CONTENTS/Info.plist" <<'EOF'
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>2.1.0</string>
+    <string>2.4.0</string>
     <key>CFBundleVersion</key>
-    <string>210</string>
+    <string>240</string>
     <key>LSMinimumSystemVersion</key>
     <string>13.0</string>
     <key>LSUIElement</key>

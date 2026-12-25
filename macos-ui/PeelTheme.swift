@@ -47,6 +47,14 @@ enum WheelActionKind: Equatable {
     case shrinkSheet
     case compress(preset: PeelPreset)
     case muteVideo
+    case trimMedia
+    case speedVideo
+    case snapshotVideo
+    case normalizeAudio
+    case visualizeAudio
+    case stampPDF
+    case lockPDF
+    case pdfToImages
     case extractArchive
     case subtitleTxt
     case stripMetadata
@@ -190,17 +198,21 @@ enum PeelTheme {
             ))
         }
 
-        // PDF smart wheel (strictly 6 calm petals!)
+        // PDF smart wheel (strictly 7 calm petals!)
         if !sourceFormats.isEmpty && sourceFormats.allSatisfy({ $0.lowercased() == "pdf" }) {
             var pdfItems: [WheelItem] = [
                 WheelItem(id: "tool:shrinksheet", label: "SHRINK", subtitle: "size or % target",
                           symbol: "arrow.down.right.and.arrow.up.left", family: .tool, children: [], actionKind: .shrinkSheet),
                 WheelItem(id: "tool:ocr", label: "OCR TEXT", subtitle: "copy all text",
                           symbol: "doc.text.viewfinder", family: .tool, children: [], actionKind: .ocrText),
+                WheelItem(id: "tool:stamp", label: "STAMP", subtitle: "KYC / watermark",
+                          symbol: "seal", family: .document, children: [], actionKind: .stampPDF),
+                WheelItem(id: "tool:lock", label: "LOCK", subtitle: "add password",
+                          symbol: "lock", family: .document, children: [], actionKind: .lockPDF),
+                WheelItem(id: "tool:pdfpng", label: "TO PNG", subtitle: "pages as images",
+                          symbol: "photo.on.rectangle", family: .image, children: [], actionKind: .pdfToImages),
                 WheelItem(id: "tool:strip", label: "CLEAN", subtitle: "strip metadata",
                           symbol: "sparkles", family: .tool, children: [], actionKind: .stripMetadata),
-                WheelItem(id: "tool:zip", label: "ZIP", subtitle: "windows-clean zip",
-                          symbol: "archivebox", family: .archive, children: [], actionKind: .makeArchive(format: "zip")),
             ]
             if fileCount >= 2 {
                 pdfItems.insert(WheelItem(id: "tool:mergepdf", label: "MERGE", subtitle: "combine PDFs",
@@ -209,7 +221,7 @@ enum PeelTheme {
                 pdfItems.insert(WheelItem(id: "tool:splitpdf", label: "SPLIT", subtitle: "pages to PDFs",
                                           symbol: "scissors", family: .document, children: [], actionKind: .splitPDF), at: 1)
             }
-            return pdfItems
+            return Array(pdfItems.prefix(7))
         }
 
         // 1-Click "Make Universal" hero petal for everyday users!
@@ -284,6 +296,7 @@ enum PeelTheme {
         var items: [WheelItem] = []
         let allPDF = !sourceFormats.isEmpty && sourceFormats.allSatisfy { $0 == "pdf" }
         let allVideo = !sourceFormats.isEmpty && sourceFormats.allSatisfy { family(for: $0) == .video }
+        let allAudio = !sourceFormats.isEmpty && sourceFormats.allSatisfy { family(for: $0) == .audio }
         let allArchive = !sourceFormats.isEmpty && sourceFormats.allSatisfy { family(for: $0) == .archive }
         let allSub = !sourceFormats.isEmpty && sourceFormats.allSatisfy { family(for: $0) == .subtitle }
         let hasImage = sourceFormats.contains { family(for: $0) == .image }
@@ -296,8 +309,34 @@ enum PeelTheme {
         }
         if allVideo {
             items.append(WheelItem(
+                id: "tool:trim", label: "TRIM", subtitle: "cut start → end",
+                symbol: "scissors", family: .video, children: [], actionKind: .trimMedia
+            ))
+            items.append(WheelItem(
+                id: "tool:speed", label: "SPEED", subtitle: "0.5× to 2×",
+                symbol: "gauge.with.needle", family: .video, children: [], actionKind: .speedVideo
+            ))
+            items.append(WheelItem(
                 id: "tool:mute", label: "MUTE", subtitle: "remove audio (lossless)",
                 symbol: "speaker.slash", family: .video, children: [], actionKind: .muteVideo
+            ))
+            items.append(WheelItem(
+                id: "tool:snap", label: "SNAP", subtitle: "save PNG frame",
+                symbol: "camera", family: .image, children: [], actionKind: .snapshotVideo
+            ))
+        }
+        if allAudio {
+            items.append(WheelItem(
+                id: "tool:norm", label: "NORM", subtitle: "-16 LUFS boost",
+                symbol: "waveform.badge.plus", family: .audio, children: [], actionKind: .normalizeAudio
+            ))
+            items.append(WheelItem(
+                id: "tool:trim", label: "TRIM", subtitle: "cut start → end",
+                symbol: "scissors", family: .audio, children: [], actionKind: .trimMedia
+            ))
+            items.append(WheelItem(
+                id: "tool:visual", label: "VISUAL", subtitle: "waveform MP4",
+                symbol: "waveform.path.ecg", family: .audio, children: [], actionKind: .visualizeAudio
             ))
         }
         if allArchive {

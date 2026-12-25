@@ -1,6 +1,6 @@
 # Security Policy
 
-**Applies to:** Peel `v2.1.0` (macOS 13+ Apple Silicon)
+**Applies to:** Peel `v2.4.0` (macOS 13+ Apple Silicon)
 
 ## Local-Only & Privacy Guarantee
 - Peel runs **100% offline**. It never uploads your files, never opens listening TCP ports, and includes zero analytics, ads, or telemetry.

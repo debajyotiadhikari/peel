@@ -96,6 +96,76 @@ enum Commands {
         json: bool,
     },
 
+    /// Fast lossless trim of video/audio between start and end seconds
+    Trim {
+        input: PathBuf,
+        #[arg(long, default_value_t = 0.0)]
+        start: f64,
+        #[arg(long)]
+        end: Option<f64>,
+    },
+
+    /// Change video playback speed (0.25x - 4.0x) with pitch-preserving audio
+    Speed {
+        input: PathBuf,
+        #[arg(long, default_value_t = 1.5)]
+        factor: f64,
+    },
+
+    /// Save a full-resolution PNG frame from a video
+    Snapshot {
+        input: PathBuf,
+        #[arg(long, default_value_t = 0.0)]
+        at: f64,
+    },
+
+    /// Loudness-normalize audio to -16 LUFS broadcast standard
+    Normalize {
+        #[arg(required = true)]
+        inputs: Vec<PathBuf>,
+    },
+
+    /// Render an orange waveform visualizer MP4 from an audio file
+    Visualize {
+        input: PathBuf,
+    },
+
+    /// Losslessly minify SVG files (strips comments, metadata, redundant whitespace)
+    OptimizeSvg {
+        #[arg(required = true)]
+        inputs: Vec<PathBuf>,
+    },
+
+    /// Rename files to clean lowercase web-safe names (kebab-case)
+    CleanNames {
+        #[arg(required = true)]
+        inputs: Vec<PathBuf>,
+    },
+
+    /// Read-only scan of a folder to estimate space savings (Reclaim Space)
+    ScanFolder {
+        dir: PathBuf,
+        #[arg(long)]
+        json: bool,
+    },
+
+    /// Convert Markdown (.md) to standalone HTML
+    MdHtml {
+        input: PathBuf,
+    },
+
+    /// Convert CSV to TSV or TSV to CSV
+    Table {
+        input: PathBuf,
+        #[arg(long)]
+        to: String,
+    },
+
+    /// Read-only Adobe PSD/PSB header inspector (never modifies original)
+    InspectPsd {
+        input: PathBuf,
+    },
+
     /// Strip metadata into a clean verified copy via exiftool
     StripMetadata {
         #[arg(required = true)]
@@ -297,6 +367,170 @@ fn main() -> Result<()> {
             if failed > 0 {
                 bail!("{failed} subtitle export(s) failed");
             }
+        }
+
+        Commands::Trim { input, start, end } => {
+            let info = probe_file(&input)?;
+            let stem = core_engine::atomic::clean_stem(&input);
+            let synthetic = input.with_file_name(format!("{stem}-trimmed.{}", info.format.ext()));
+            let tmp = AtomicTempFile::new(&synthetic, info.format, input.parent())?;
+            engine_ffmpeg::trim_media(&input, tmp.temp_path(), start, end, info.format, None, |_| {})?;
+            let bytes = verify_output(tmp.temp_path(), info.format)?;
+            let out = tmp.commit()?;
+            println!("OK  {} -> {} ({bytes} bytes, trimmed)", input.display(), out.display());
+        }
+
+        Commands::Speed { input, factor } => {
+            let _ = probe_file(&input)?;
+            let stem = core_engine::atomic::clean_stem(&input);
+            let tag = format!("{factor:.2}x").replace('.', "p");
+            let synthetic = input.with_file_name(format!("{stem}-{tag}.mp4"));
+            let tmp = AtomicTempFile::new(&synthetic, Format::Mp4, input.parent())?;
+            engine_ffmpeg::speed_video(&input, tmp.temp_path(), factor, Format::Mp4, None, |_| {})?;
+            let bytes = verify_output(tmp.temp_path(), Format::Mp4)?;
+            let out = tmp.commit()?;
+            println!("OK  {} -> {} ({bytes} bytes, {factor}x)", input.display(), out.display());
+        }
+
+        Commands::Snapshot { input, at } => {
+            let stem = core_engine::atomic::clean_stem(&input);
+            let synthetic = input.with_file_name(format!("{stem}-frame.png"));
+            let tmp = AtomicTempFile::new(&synthetic, Format::Png, input.parent())?;
+            engine_ffmpeg::snapshot_video(&input, tmp.temp_path(), at)?;
+            let bytes = verify_output(tmp.temp_path(), Format::Png)?;
+            let out = tmp.commit()?;
+            println!("OK  {} -> {} ({bytes} bytes, snapshot)", input.display(), out.display());
+        }
+
+        Commands::Normalize { inputs } => {
+            for input in &inputs {
+                let info = probe_file(input)?;
+                let stem = core_engine::atomic::clean_stem(input);
+                let out_fmt = match info.format { Format::Flac | Format::Wav | Format::Alac | Format::Aiff => info.format, _ => Format::Mp3 };
+                let synthetic = input.with_file_name(format!("{stem}-norm.{}", out_fmt.ext()));
+                let tmp = AtomicTempFile::new(&synthetic, out_fmt, input.parent())?;
+                engine_ffmpeg::normalize_audio(input, tmp.temp_path(), out_fmt, None, |_| {})?;
+                let bytes = verify_output(tmp.temp_path(), out_fmt)?;
+                let out = tmp.commit()?;
+                println!("OK  {} -> {} ({bytes} bytes, -16 LUFS)", input.display(), out.display());
+            }
+        }
+
+        Commands::Visualize { input } => {
+            let stem = core_engine::atomic::clean_stem(&input);
+            let synthetic = input.with_file_name(format!("{stem}-wave.mp4"));
+            let tmp = AtomicTempFile::new(&synthetic, Format::Mp4, input.parent())?;
+            engine_ffmpeg::audio_visualizer(&input, tmp.temp_path(), None, |_| {})?;
+            let bytes = verify_output(tmp.temp_path(), Format::Mp4)?;
+            let out = tmp.commit()?;
+            println!("OK  {} -> {} ({bytes} bytes, visualizer)", input.display(), out.display());
+        }
+
+        Commands::OptimizeSvg { inputs } => {
+            for input in &inputs {
+                let stem = input.file_stem().and_then(|s| s.to_str()).unwrap_or("image");
+                let parent = input.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or_else(|| Path::new("."));
+                let mut out = parent.join(format!("{stem}-min.svg"));
+                let mut idx = 2usize;
+                while out.exists() {
+                    out = parent.join(format!("{stem}-min ({idx}).svg"));
+                    idx += 1;
+                }
+                engine_pure::optimize_svg(input, &out)?;
+                let bytes = std::fs::metadata(&out)?.len();
+                println!("OK  {} -> {} ({bytes} bytes, minified SVG)", input.display(), out.display());
+            }
+        }
+
+        Commands::CleanNames { inputs } => {
+            for input in &inputs {
+                let Some(fname) = input.file_name().and_then(|n| n.to_str()) else { continue };
+                let cleaned = engine_pure::clean_filename(fname);
+                let target = input.with_file_name(&cleaned);
+                if target == *input {
+                    println!("SKIP {} (already clean)", input.display());
+                } else if target.exists() {
+                    eprintln!("SKIP {} ({cleaned} already exists)", input.display());
+                } else {
+                    std::fs::rename(input, &target)?;
+                    println!("OK  {} -> {}", input.display(), target.display());
+                }
+            }
+        }
+
+        Commands::ScanFolder { dir, json: as_json } => {
+            let mut img_bytes = 0u64; let mut img_n = 0usize;
+            let mut vid_bytes = 0u64; let mut vid_n = 0usize;
+            let mut pdf_bytes = 0u64; let mut pdf_n = 0usize;
+            let mut psd_bytes = 0u64; let mut psd_n = 0usize;
+            if let Ok(entries) = std::fs::read_dir(&dir) {
+                for entry in entries.flatten() {
+                    let p = entry.path();
+                    if !p.is_file() { continue; }
+                    let sz = entry.metadata().map(|m| m.len()).unwrap_or(0);
+                    let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+                    match ext.as_str() {
+                        "png" | "jpg" | "jpeg" | "heic" | "tiff" | "bmp" => { img_bytes += sz; img_n += 1; }
+                        "mp4" | "mov" | "mkv" | "avi" | "wmv" | "webm" => { vid_bytes += sz; vid_n += 1; }
+                        "pdf" => { pdf_bytes += sz; pdf_n += 1; }
+                        "psd" | "psb" => { psd_bytes += sz; psd_n += 1; }
+                        _ => {}
+                    }
+                }
+            }
+            let total = img_bytes + vid_bytes + pdf_bytes + psd_bytes;
+            let est_after = (img_bytes as f64 * 0.25 + vid_bytes as f64 * 0.35 + pdf_bytes as f64 * 0.45 + psd_bytes as f64 * 0.55) as u64;
+            let est_save = total.saturating_sub(est_after);
+            let report = json!({
+                "directory": dir,
+                "total_bytes": total,
+                "estimated_after_bytes": est_after,
+                "estimated_savings_bytes": est_save,
+                "categories": {
+                    "images": { "count": img_n, "bytes": img_bytes },
+                    "videos": { "count": vid_n, "bytes": vid_bytes },
+                    "pdfs": { "count": pdf_n, "bytes": pdf_bytes },
+                    "psd": { "count": psd_n, "bytes": psd_bytes },
+                }
+            });
+            if as_json {
+                println!("{}", serde_json::to_string_pretty(&report)?);
+            } else {
+                println!("Folder: {}", dir.display());
+                println!("  Images: {img_n} ({img_bytes} bytes)");
+                println!("  Videos: {vid_n} ({vid_bytes} bytes)");
+                println!("  PDFs:   {pdf_n} ({pdf_bytes} bytes)");
+                println!("  PSDs:   {psd_n} ({psd_bytes} bytes)");
+                println!("Estimated savings: ~{} MB", est_save / 1_048_576);
+            }
+        }
+
+        Commands::MdHtml { input } => {
+            let stem = input.file_stem().and_then(|s| s.to_str()).unwrap_or("document");
+            let parent = input.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or_else(|| Path::new("."));
+            let out = parent.join(format!("{stem}.html"));
+            engine_pure::markdown_to_html(&input, &out)?;
+            println!("OK  {} -> {} ({} bytes)", input.display(), out.display(), std::fs::metadata(&out)?.len());
+        }
+
+        Commands::Table { input, to } => {
+            let ext = input.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+            let to_l = to.to_ascii_lowercase();
+            let (from_d, to_d) = match (ext.as_str(), to_l.as_str()) {
+                ("csv", "tsv") => (',', '\t'),
+                ("tsv", "csv") => ('\t', ','),
+                _ => bail!("supported table conversions: csv <-> tsv"),
+            };
+            let stem = input.file_stem().and_then(|s| s.to_str()).unwrap_or("table");
+            let parent = input.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or_else(|| Path::new("."));
+            let out = parent.join(format!("{stem}.{to_l}"));
+            engine_pure::convert_delimited(&input, &out, from_d, to_d)?;
+            println!("OK  {} -> {} ({} bytes)", input.display(), out.display(), std::fs::metadata(&out)?.len());
+        }
+
+        Commands::InspectPsd { input } => {
+            let info = engine_pure::inspect_psd_header(&input)?;
+            println!("{}", serde_json::to_string_pretty(&info)?);
         }
 
         Commands::StripMetadata { inputs, json } => {
@@ -708,6 +942,9 @@ struct ServeRequest {
     target_bytes: Option<u64>,
     codec: Option<String>,
     max_height: Option<u32>,
+    start_secs: Option<f64>,
+    end_secs: Option<f64>,
+    factor: Option<f64>,
 }
 
 fn emit_json(writer: &Arc<Mutex<std::io::Stdout>>, value: serde_json::Value) {
@@ -1007,6 +1244,126 @@ fn run_serve_loop() -> Result<()> {
                         }
                     }
                     emit_json(&out, json!({ "id": req.id, "event": "completed", "items": completed }));
+                });
+            }
+
+            "trim" => {
+                let out = stdout.clone();
+                let reg = registry.clone();
+                reg.reset_cancel();
+                std::thread::spawn(move || {
+                    let Some(p) = req.paths.first() else {
+                        emit_json(&out, json!({ "id": req.id, "event": "failed", "stage": "trim", "detail": "missing input path" }));
+                        return;
+                    };
+                    let info = match probe_file(p) {
+                        Ok(i) => i,
+                        Err(e) => { emit_json(&out, json!({ "id": req.id, "event": "failed", "stage": "trim", "detail": e.to_string() })); return; }
+                    };
+                    let stem = core_engine::atomic::clean_stem(p);
+                    let synthetic = p.with_file_name(format!("{stem}-trimmed.{}", info.format.ext()));
+                    let tmp = match AtomicTempFile::new(&synthetic, info.format, p.parent()) {
+                        Ok(t) => t,
+                        Err(e) => { emit_json(&out, json!({ "id": req.id, "event": "failed", "stage": "trim", "detail": e.to_string() })); return; }
+                    };
+                    match engine_ffmpeg::trim_media(p, tmp.temp_path(), req.start_secs.unwrap_or(0.0), req.end_secs, info.format, Some(&reg), |ev| {
+                        emit_json(&out, json!({ "id": req.id, "event": "progress", "pct": ev.percent, "speed": ev.speed }));
+                    }).and_then(|_| verify_output(tmp.temp_path(), info.format)) {
+                        Ok(bytes) => {
+                            if let Ok(final_p) = tmp.commit() {
+                                emit_json(&out, json!({ "id": req.id, "event": "completed", "items": [{ "receipt": { "source": p, "output": final_p, "output_bytes": bytes, "engine": "ffmpeg", "verified": true }, "savings_pct": compute_savings(info.size_bytes, bytes) }] }));
+                            }
+                        }
+                        Err(e) => emit_json(&out, json!({ "id": req.id, "event": "failed", "stage": "trim", "detail": e.to_string() })),
+                    }
+                });
+            }
+
+            "speed" => {
+                let out = stdout.clone();
+                let reg = registry.clone();
+                reg.reset_cancel();
+                std::thread::spawn(move || {
+                    let Some(p) = req.paths.first() else { return; };
+                    let factor = req.factor.unwrap_or(1.5).clamp(0.25, 4.0);
+                    let info = match probe_file(p) { Ok(i) => i, Err(e) => { emit_json(&out, json!({ "id": req.id, "event": "failed", "stage": "speed", "detail": e.to_string() })); return; } };
+                    let stem = core_engine::atomic::clean_stem(p);
+                    let synthetic = p.with_file_name(format!("{stem}-speed.mp4"));
+                    let tmp = match AtomicTempFile::new(&synthetic, Format::Mp4, p.parent()) { Ok(t) => t, Err(e) => { emit_json(&out, json!({ "id": req.id, "event": "failed", "stage": "speed", "detail": e.to_string() })); return; } };
+                    match engine_ffmpeg::speed_video(p, tmp.temp_path(), factor, Format::Mp4, Some(&reg), |ev| {
+                        emit_json(&out, json!({ "id": req.id, "event": "progress", "pct": ev.percent, "speed": ev.speed }));
+                    }).and_then(|_| verify_output(tmp.temp_path(), Format::Mp4)) {
+                        Ok(bytes) => {
+                            if let Ok(final_p) = tmp.commit() {
+                                emit_json(&out, json!({ "id": req.id, "event": "completed", "items": [{ "receipt": { "source": p, "output": final_p, "output_bytes": bytes, "engine": "ffmpeg", "verified": true }, "savings_pct": compute_savings(info.size_bytes, bytes) }] }));
+                            }
+                        }
+                        Err(e) => emit_json(&out, json!({ "id": req.id, "event": "failed", "stage": "speed", "detail": e.to_string() })),
+                    }
+                });
+            }
+
+            "snapshot" => {
+                let out = stdout.clone();
+                std::thread::spawn(move || {
+                    let Some(p) = req.paths.first() else { return; };
+                    let stem = core_engine::atomic::clean_stem(p);
+                    let synthetic = p.with_file_name(format!("{stem}-frame.png"));
+                    let tmp = match AtomicTempFile::new(&synthetic, Format::Png, p.parent()) { Ok(t) => t, Err(e) => { emit_json(&out, json!({ "id": req.id, "event": "failed", "stage": "snapshot", "detail": e.to_string() })); return; } };
+                    match engine_ffmpeg::snapshot_video(p, tmp.temp_path(), req.start_secs.unwrap_or(0.0)).and_then(|_| verify_output(tmp.temp_path(), Format::Png)) {
+                        Ok(bytes) => {
+                            if let Ok(final_p) = tmp.commit() {
+                                emit_json(&out, json!({ "id": req.id, "event": "completed", "items": [{ "receipt": { "source": p, "output": final_p, "output_bytes": bytes, "engine": "ffmpeg", "verified": true }, "savings_pct": 0.0 }] }));
+                            }
+                        }
+                        Err(e) => emit_json(&out, json!({ "id": req.id, "event": "failed", "stage": "snapshot", "detail": e.to_string() })),
+                    }
+                });
+            }
+
+            "normalize" => {
+                let out = stdout.clone();
+                let reg = registry.clone();
+                reg.reset_cancel();
+                std::thread::spawn(move || {
+                    let Some(p) = req.paths.first() else { return; };
+                    let info = match probe_file(p) { Ok(i) => i, Err(e) => { emit_json(&out, json!({ "id": req.id, "event": "failed", "stage": "normalize", "detail": e.to_string() })); return; } };
+                    let out_fmt = match info.format { Format::Flac | Format::Wav | Format::Alac | Format::Aiff => info.format, _ => Format::Mp3 };
+                    let stem = core_engine::atomic::clean_stem(p);
+                    let synthetic = p.with_file_name(format!("{stem}-norm.{}", out_fmt.ext()));
+                    let tmp = match AtomicTempFile::new(&synthetic, out_fmt, p.parent()) { Ok(t) => t, Err(e) => { emit_json(&out, json!({ "id": req.id, "event": "failed", "stage": "normalize", "detail": e.to_string() })); return; } };
+                    match engine_ffmpeg::normalize_audio(p, tmp.temp_path(), out_fmt, Some(&reg), |ev| {
+                        emit_json(&out, json!({ "id": req.id, "event": "progress", "pct": ev.percent, "speed": ev.speed }));
+                    }).and_then(|_| verify_output(tmp.temp_path(), out_fmt)) {
+                        Ok(bytes) => {
+                            if let Ok(final_p) = tmp.commit() {
+                                emit_json(&out, json!({ "id": req.id, "event": "completed", "items": [{ "receipt": { "source": p, "output": final_p, "output_bytes": bytes, "engine": "ffmpeg", "verified": true }, "savings_pct": compute_savings(info.size_bytes, bytes) }] }));
+                            }
+                        }
+                        Err(e) => emit_json(&out, json!({ "id": req.id, "event": "failed", "stage": "normalize", "detail": e.to_string() })),
+                    }
+                });
+            }
+
+            "visualize" => {
+                let out = stdout.clone();
+                let reg = registry.clone();
+                reg.reset_cancel();
+                std::thread::spawn(move || {
+                    let Some(p) = req.paths.first() else { return; };
+                    let stem = core_engine::atomic::clean_stem(p);
+                    let synthetic = p.with_file_name(format!("{stem}-wave.mp4"));
+                    let tmp = match AtomicTempFile::new(&synthetic, Format::Mp4, p.parent()) { Ok(t) => t, Err(e) => { emit_json(&out, json!({ "id": req.id, "event": "failed", "stage": "visualize", "detail": e.to_string() })); return; } };
+                    match engine_ffmpeg::audio_visualizer(p, tmp.temp_path(), Some(&reg), |ev| {
+                        emit_json(&out, json!({ "id": req.id, "event": "progress", "pct": ev.percent, "speed": ev.speed }));
+                    }).and_then(|_| verify_output(tmp.temp_path(), Format::Mp4)) {
+                        Ok(bytes) => {
+                            if let Ok(final_p) = tmp.commit() {
+                                emit_json(&out, json!({ "id": req.id, "event": "completed", "items": [{ "receipt": { "source": p, "output": final_p, "output_bytes": bytes, "engine": "ffmpeg", "verified": true }, "savings_pct": 0.0 }] }));
+                            }
+                        }
+                        Err(e) => emit_json(&out, json!({ "id": req.id, "event": "failed", "stage": "visualize", "detail": e.to_string() })),
+                    }
                 });
             }
 

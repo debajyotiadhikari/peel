@@ -399,7 +399,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate {
         iconView.image = NSApp.applicationIconImage
         v.addSubview(iconView)
 
-        v.addSubview(makeLabel("Peel  v2.1.0", x: 100, y: 226, w: 340, align: .center, bold: true))
+        v.addSubview(makeLabel("Peel  v2.4.0", x: 100, y: 226, w: 340, align: .center, bold: true))
         v.addSubview(makeLabel("100% local, zero-trust file converter for macOS (MIT License)", x: 60, y: 202, w: 420, align: .center, muted: true))
 
         let ghBtn = NSButton(title: "Open GitHub Repository", target: self, action: #selector(openGitHub))

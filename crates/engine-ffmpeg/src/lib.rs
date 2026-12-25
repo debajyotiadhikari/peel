@@ -623,6 +623,209 @@ where
     verify_media_output(&src_info, dst, target_format)
 }
 
+/// Fast lossless trim between `start_secs` and optional `end_secs`,
+/// falling back cleanly to frame-accurate re-encode if stream copy drops the video track
+/// (e.g. short clips with a single keyframe).
+pub fn trim_media<F>(
+    src: &Path,
+    dst: &Path,
+    start_secs: f64,
+    end_secs: Option<f64>,
+    target_format: Format,
+    registry: Option<&ProcessRegistry>,
+    mut on_progress: F,
+) -> Result<(), ConversionError>
+where
+    F: FnMut(ProgressEvent),
+{
+    let src_info = probe_media(src)?;
+    let start = start_secs.max(0.0);
+    if let Some(end) = end_secs {
+        if end <= start {
+            return Err(ConversionError::EngineFailed {
+                engine: "ffmpeg",
+                detail: "end time must be greater than start time".into(),
+            });
+        }
+    }
+    let dur = end_secs.map(|e| e - start).unwrap_or_else(|| (src_info.duration_secs.unwrap_or(0.0) - start).max(0.0));
+
+    // Attempt 1: Fast lossless stream copy
+    let mut cmd = base_ffmpeg_cmd(src);
+    cmd.arg("-ss").arg(format!("{start:.3}"));
+    if let Some(end) = end_secs {
+        cmd.arg("-to").arg(format!("{end:.3}"));
+    }
+    cmd.arg("-c").arg("copy");
+    if matches!(target_format, Format::Mp4 | Format::Mov | Format::M4v | Format::H265 | Format::Av1) {
+        cmd.arg("-movflags").arg("+faststart");
+    }
+    cmd.arg(safe_path_arg(dst));
+    if run_ffmpeg_spawn(cmd, dur, registry, &mut on_progress).is_ok()
+        && verify_media_output(&src_info, dst, target_format).is_ok()
+    {
+        return Ok(());
+    }
+
+    // Attempt 2: Frame-accurate re-encode fallback (fixes single-keyframe / non-IDR cuts)
+    let _ = std::fs::remove_file(dst);
+    let mut fb = Command::new(find_bin("ffmpeg"));
+    fb.arg("-y").arg("-nostdin").arg("-hide_banner").arg("-loglevel").arg("error")
+        .arg("-progress").arg("pipe:1").arg("-nostats")
+        .arg("-i").arg(safe_path_arg(src))
+        .arg("-ss").arg(format!("{start:.3}"));
+    if let Some(end) = end_secs {
+        fb.arg("-t").arg(format!("{:.3}", end - start));
+    }
+    if src_info.has_video {
+        fb.arg("-map").arg("0:v:0")
+            .arg("-vf").arg("scale=trunc(iw/2)*2:trunc(ih/2)*2")
+            .arg("-c:v").arg("libx264").arg("-preset").arg("fast").arg("-crf").arg("18").arg("-pix_fmt").arg("yuv420p");
+    }
+    if src_info.has_audio {
+        fb.arg("-map").arg("0:a:0?");
+        if src_info.has_video {
+            fb.arg("-c:a").arg("aac").arg("-b:a").arg("160k");
+        }
+    }
+    if matches!(target_format, Format::Mp4 | Format::Mov | Format::M4v | Format::H265 | Format::Av1) {
+        fb.arg("-movflags").arg("+faststart");
+    }
+    fb.arg(safe_path_arg(dst));
+    run_ffmpeg_spawn(fb, dur, registry, &mut on_progress)?;
+    verify_media_output(&src_info, dst, target_format)
+}
+
+/// Change video playback speed (0.25x - 4.0x) with pitch-preserving audio.
+pub fn speed_video<F>(
+    src: &Path,
+    dst: &Path,
+    speed: f64,
+    target_format: Format,
+    registry: Option<&ProcessRegistry>,
+    mut on_progress: F,
+) -> Result<(), ConversionError>
+where
+    F: FnMut(ProgressEvent),
+{
+    let src_info = probe_media(src)?;
+    let factor = speed.clamp(0.25, 4.0);
+    let mut cmd = base_ffmpeg_cmd(src);
+    cmd.arg("-map").arg("0:v:0");
+    cmd.arg("-vf").arg(format!("setpts={}*PTS,scale=trunc(iw/2)*2:trunc(ih/2)*2", 1.0 / factor));
+    cmd.arg("-c:v").arg("libx264").arg("-preset").arg("medium").arg("-crf").arg("20").arg("-pix_fmt").arg("yuv420p");
+
+    if src_info.has_audio {
+        // Chain atempo filters cleanly for factors outside [0.5, 2.0]
+        let mut rem = factor;
+        let mut filters = Vec::new();
+        while rem > 2.0 {
+            filters.push("atempo=2.0".to_string());
+            rem /= 2.0;
+        }
+        while rem < 0.5 {
+            filters.push("atempo=0.5".to_string());
+            rem /= 0.5;
+        }
+        filters.push(format!("atempo={rem:.4}"));
+        cmd.arg("-map").arg("0:a:0").arg("-af").arg(filters.join(",")).arg("-c:a").arg("aac").arg("-b:a").arg("160k");
+    }
+    if matches!(target_format, Format::Mp4 | Format::Mov | Format::M4v) {
+        cmd.arg("-movflags").arg("+faststart");
+    }
+    cmd.arg(safe_path_arg(dst));
+    let expected = (src_info.duration_secs.unwrap_or(0.0) / factor).max(0.0);
+    run_ffmpeg_spawn(cmd, expected, registry, &mut on_progress)?;
+    verify_media_output(&src_info, dst, target_format)
+}
+
+/// Extract a full-resolution PNG video frame at `at_secs`.
+pub fn snapshot_video(src: &Path, dst: &Path, at_secs: f64) -> Result<(), ConversionError> {
+    let src_info = probe_media(src)?;
+    if !src_info.has_video {
+        return Err(ConversionError::EngineFailed {
+            engine: "ffmpeg",
+            detail: "input file contains no video stream".into(),
+        });
+    }
+    let ts = at_secs.clamp(0.0, src_info.duration_secs.unwrap_or(0.0));
+    let mut cmd = base_ffmpeg_cmd(src);
+    cmd.arg("-ss").arg(format!("{ts:.3}"))
+        .arg("-frames:v").arg("1")
+        .arg(safe_path_arg(dst));
+    run_ffmpeg_spawn(cmd, 0.0, None, &mut |_| {})?;
+    if !dst.is_file() || std::fs::metadata(dst)?.len() == 0 {
+        return Err(ConversionError::EngineFailed {
+            engine: "ffmpeg",
+            detail: "snapshot produced empty output".into(),
+        });
+    }
+    Ok(())
+}
+
+/// Loudness-normalize audio to EBU R128 broadcast standard (-16 LUFS, -1.5 dBTP).
+pub fn normalize_audio<F>(
+    src: &Path,
+    dst: &Path,
+    target_format: Format,
+    registry: Option<&ProcessRegistry>,
+    mut on_progress: F,
+) -> Result<(), ConversionError>
+where
+    F: FnMut(ProgressEvent),
+{
+    let src_info = probe_media(src)?;
+    if !src_info.has_audio {
+        return Err(ConversionError::EngineFailed {
+            engine: "ffmpeg",
+            detail: "input file contains no audio stream".into(),
+        });
+    }
+    let mut cmd = base_ffmpeg_cmd(src);
+    cmd.arg("-map").arg("0:a:0").arg("-vn")
+        .arg("-af").arg("loudnorm=I=-16:TP=-1.5:LRA=11");
+    match target_format {
+        Format::Mp3 => { cmd.arg("-c:a").arg("libmp3lame").arg("-b:a").arg("192k"); }
+        Format::Flac => { cmd.arg("-c:a").arg("flac"); }
+        Format::Wav => { cmd.arg("-c:a").arg("pcm_s16le"); }
+        Format::Alac => { cmd.arg("-c:a").arg("alac"); }
+        Format::Aiff => { cmd.arg("-c:a").arg("pcm_s16be"); }
+        _ => { cmd.arg("-c:a").arg("aac").arg("-b:a").arg("192k"); }
+    }
+    cmd.arg(safe_path_arg(dst));
+    run_ffmpeg_spawn(cmd, src_info.duration_secs.unwrap_or(0.0), registry, &mut on_progress)?;
+    verify_media_output(&src_info, dst, target_format)
+}
+
+/// Render an orange waveform visualizer MP4 from any audio file.
+pub fn audio_visualizer<F>(
+    src: &Path,
+    dst: &Path,
+    registry: Option<&ProcessRegistry>,
+    mut on_progress: F,
+) -> Result<(), ConversionError>
+where
+    F: FnMut(ProgressEvent),
+{
+    let src_info = probe_media(src)?;
+    if !src_info.has_audio {
+        return Err(ConversionError::EngineFailed {
+            engine: "ffmpeg",
+            detail: "input file contains no audio stream".into(),
+        });
+    }
+    let mut cmd = base_ffmpeg_cmd(src);
+    cmd.arg("-filter_complex").arg("[0:a]showwaves=s=1280x720:mode=cline:colors=#FF5E1A:rate=30,format=yuv420p[v]")
+        .arg("-map").arg("[v]")
+        .arg("-map").arg("0:a:0")
+        .arg("-c:v").arg("libx264").arg("-preset").arg("veryfast").arg("-crf").arg("22")
+        .arg("-c:a").arg("aac").arg("-b:a").arg("192k")
+        .arg("-movflags").arg("+faststart")
+        .arg(safe_path_arg(dst));
+    run_ffmpeg_spawn(cmd, src_info.duration_secs.unwrap_or(0.0), registry, &mut on_progress)?;
+    verify_media_output(&src_info, dst, Format::Mp4)
+}
+
 fn base_ffmpeg_cmd(src: &Path) -> Command {
     let mut cmd = Command::new(find_bin("ffmpeg"));
     cmd.arg("-y")
