@@ -101,10 +101,11 @@ pub fn plan_with_preset(
 /// Build a same-format compression plan for the Tools Wheel.
 pub fn compression_plan(from: Format, preset: QualityPreset) -> Result<ConversionPlan, ConversionError> {
     let engine = match from {
-        Format::Jpg | Format::Png | Format::Heic | Format::Tiff => Engine::MacosNative,
+        Format::Jpg | Format::Png | Format::Heic | Format::Tiff | Format::Pdf => Engine::MacosNative,
         Format::Webp => Engine::Ffmpeg,
-        Format::Mp4 | Format::Mov | Format::Mkv | Format::Webm | Format::Avi | Format::Wmv => Engine::Ffmpeg,
-        Format::Mp3 | Format::M4a | Format::Ogg | Format::Opus => Engine::Ffmpeg,
+        Format::Mp4 | Format::Mov | Format::Mkv | Format::Webm | Format::Avi | Format::Wmv
+        | Format::M4v | Format::Flv | Format::Ts | Format::ThreeGp => Engine::Ffmpeg,
+        Format::Mp3 | Format::M4a | Format::Ogg | Format::Opus | Format::Aac | Format::Wma => Engine::Ffmpeg,
         _ => {
             return Err(ConversionError::UnsupportedConversion { from, to: from });
         }

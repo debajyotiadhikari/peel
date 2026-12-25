@@ -22,6 +22,9 @@ pub fn find_native_helper() -> Option<PathBuf> {
 /// baking, Display P3 -> sRGB, real pixel read verification) and falls back cleanly
 /// to `/usr/bin/sips` when running the standalone CLI without the app bundle.
 pub fn convert(plan: &ConversionPlan, src: &Path, dst: &Path) -> Result<(), ConversionError> {
+    if plan.from == Format::Pdf && plan.to == Format::Pdf {
+        return compress_pdf_native(plan.preset, src, dst);
+    }
     if matches!(plan.to, Format::Docx | Format::Rtf | Format::Txt | Format::Html | Format::Odt) {
         return convert_via_textutil(plan.to, src, dst);
     }
@@ -125,6 +128,38 @@ pub fn verify_pdf_native(path: &Path) -> Result<(), ConversionError> {
     if !out.status.success() {
         return Err(ConversionError::VerificationFailed {
             stage: "pdfkit",
+            detail: String::from_utf8_lossy(&out.stderr).trim().to_string(),
+        });
+    }
+    Ok(())
+}
+
+fn compress_pdf_native(preset: QualityPreset, src: &Path, dst: &Path) -> Result<(), ConversionError> {
+    let quality = match preset {
+        QualityPreset::Max => "0.85",
+        QualityPreset::Balanced => "0.65",
+        QualityPreset::Compact => "0.45",
+    };
+    let helper = find_native_helper().ok_or_else(|| ConversionError::EngineFailed {
+        engine: "peel-native",
+        detail: "peel-native helper not found next to peel binary".to_string(),
+    })?;
+    let out = Command::new(&helper)
+        .arg("compress-pdf")
+        .arg("--input")
+        .arg(src)
+        .arg("--output")
+        .arg(dst)
+        .arg("--quality")
+        .arg(quality)
+        .output()
+        .map_err(|e| ConversionError::EngineFailed {
+            engine: "peel-native",
+            detail: format!("failed to launch peel-native compress-pdf: {e}"),
+        })?;
+    if !out.status.success() {
+        return Err(ConversionError::EngineFailed {
+            engine: "peel-native",
             detail: String::from_utf8_lossy(&out.stderr).trim().to_string(),
         });
     }

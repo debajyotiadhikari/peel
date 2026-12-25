@@ -201,6 +201,67 @@ func verifyPDF(args: [String]) throws {
     print("{\"pages\":\(doc.pageCount),\"locked\":false}")
 }
 
+func compressPDF(args: [String]) throws {
+    guard let inputPath = argValue("--input", in: args),
+          let outputPath = argValue("--output", in: args)
+    else {
+        throw HelperError.message("usage: compress-pdf --input <src> --output <dst> [--quality 0.45]")
+    }
+    let quality = Double(argValue("--quality", in: args) ?? "0.45") ?? 0.45
+    let srcURL = URL(fileURLWithPath: inputPath)
+    let outURL = URL(fileURLWithPath: outputPath)
+    guard let doc = PDFDocument(url: srcURL), !doc.isLocked, doc.pageCount > 0 else {
+        throw HelperError.message("Unable to open unlocked PDF for compression: \(inputPath)")
+    }
+
+    let dpiScale: CGFloat = quality >= 0.8 ? 1.5 : (quality >= 0.6 ? 1.25 : 1.0)
+    let srgb = CGColorSpace(name: CGColorSpace.sRGB)!
+    guard let consumer = CGDataConsumer(url: outURL as CFURL),
+          let pdfCtx = CGContext(consumer: consumer, mediaBox: nil, nil)
+    else {
+        throw HelperError.message("Failed to create compressed PDF output context")
+    }
+
+    for i in 0..<doc.pageCount {
+        guard let page = doc.page(at: i) else { continue }
+        var pageBox = page.bounds(for: .mediaBox)
+        let pxW = max(1, Int((pageBox.width * dpiScale).rounded()))
+        let pxH = max(1, Int((pageBox.height * dpiScale).rounded()))
+
+        guard let bmp = CGContext(
+            data: nil, width: pxW, height: pxH, bitsPerComponent: 8, bytesPerRow: 0,
+            space: srgb, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
+        ) else {
+            throw HelperError.message("Failed to allocate page raster buffer")
+        }
+        bmp.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
+        bmp.fill(CGRect(x: 0, y: 0, width: pxW, height: pxH))
+        bmp.scaleBy(x: dpiScale, y: dpiScale)
+        page.draw(with: .mediaBox, to: bmp)
+
+        guard let cgPage = bmp.makeImage() else { continue }
+        let jpegData = NSMutableData()
+        guard let imgDest = CGImageDestinationCreateWithData(jpegData, UTType.jpeg.identifier as CFString, 1, nil) else {
+            continue
+        }
+        CGImageDestinationAddImage(imgDest, cgPage, [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary)
+        guard CGImageDestinationFinalize(imgDest),
+              let jpProvider = CGDataProvider(data: jpegData),
+              let jpegCG = CGImage(jpegDataProviderSource: jpProvider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
+        else { continue }
+
+        pdfCtx.beginPage(mediaBox: &pageBox)
+        pdfCtx.draw(jpegCG, in: pageBox)
+        pdfCtx.endPage()
+    }
+    pdfCtx.closePDF()
+
+    guard let check = PDFDocument(url: outURL), !check.isLocked, check.pageCount == doc.pageCount else {
+        throw HelperError.message("Compressed PDF failed PDFKit page-count verification")
+    }
+    print("{\"pages\":\(check.pageCount),\"quality\":\(quality)}")
+}
+
 func mergePDFs(args: [String]) throws {
     let inputs = multiArgValues("--inputs", in: args)
     guard !inputs.isEmpty, let outputPath = argValue("--output", in: args) else {
@@ -305,6 +366,7 @@ do {
     switch cmd {
     case "convert-image": try convertImage(args: Array(cliArgs.dropFirst()))
     case "verify-pdf": try verifyPDF(args: Array(cliArgs.dropFirst()))
+    case "compress-pdf": try compressPDF(args: Array(cliArgs.dropFirst()))
     case "merge-pdfs": try mergePDFs(args: Array(cliArgs.dropFirst()))
     case "split-pdf": try splitPDF(args: Array(cliArgs.dropFirst()))
     case "read-qr": try readQR(args: Array(cliArgs.dropFirst()))

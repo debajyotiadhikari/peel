@@ -237,7 +237,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.currentSourceFormats = srcFormats
             if self.currentMode == .convert {
                 let pinned = self.pinnedForSource(srcFormats.first ?? "")
-                self.wheelView.primaryItems = PeelTheme.buildConvertItems(formats: formats, pinned: pinned)
+                self.wheelView.primaryItems = PeelTheme.buildConvertItems(
+                    formats: formats,
+                    pinned: pinned,
+                    sourceFormats: srcFormats,
+                    fileCount: self.currentURLs.count
+                )
             } else if self.currentMode == .tools {
                 self.wheelView.primaryItems = PeelTheme.buildToolsItems(urls: self.currentURLs, sourceFormats: srcFormats)
             }

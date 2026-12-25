@@ -170,9 +170,19 @@ enum PeelTheme {
         }
     }
 
-    /// Adaptive dual-ring layout: honors user's pinned favorites from Settings
-    /// and collapses overflow formats cleanly under `<FAMILY> ▸`.
-    static func buildConvertItems(formats: [String], pinned: [String] = []) -> [WheelItem] {
+    static func canCompress(sourceFormats: [String]) -> Bool {
+        let compressible: Set<String> = [
+            "jpg", "jpeg", "png", "heic", "webp", "tiff", "pdf",
+            "mp4", "mov", "mkv", "webm", "avi", "wmv", "m4v", "flv", "ts", "3gp",
+            "mp3", "m4a", "ogg", "opus", "aac", "wma",
+        ]
+        return !sourceFormats.isEmpty && sourceFormats.allSatisfy { compressible.contains($0.lowercased()) }
+    }
+
+    /// Adaptive dual-ring layout: honors user's pinned favorites from Settings,
+    /// surfaces a 1-click SHRINK compressor wedge for images/video/audio/PDF,
+    /// and collapses overflow formats cleanly under `MORE ▸`.
+    static func buildConvertItems(formats: [String], pinned: [String] = [], sourceFormats: [String] = [], fileCount: Int = 1) -> [WheelItem] {
         let makeItem: (String) -> WheelItem = { fmt in
             let fam = family(for: fmt)
             return WheelItem(
@@ -186,11 +196,54 @@ enum PeelTheme {
             )
         }
 
-        if formats.count <= 8 {
-            return formats.map(makeItem)
+        // Special smart wheel for PDF files (compress, merge/split, strip metadata, zip)
+        if !sourceFormats.isEmpty && sourceFormats.allSatisfy({ $0.lowercased() == "pdf" }) {
+            var pdfItems: [WheelItem] = [
+                WheelItem(
+                    id: "tool:compress", label: "COMPRESS", subtitle: "smaller PDF",
+                    symbol: "arrow.down.right.and.arrow.up.left", family: .document, children: [], actionKind: .compress
+                ),
+                WheelItem(
+                    id: "tool:strip", label: "CLEAN", subtitle: "strip metadata",
+                    symbol: "eye.slash.fill", family: .tool, children: [], actionKind: .stripMetadata
+                ),
+                WheelItem(
+                    id: "tool:zip", label: "ZIP", subtitle: "pack archive",
+                    symbol: "archivebox.fill", family: .archive, children: [], actionKind: .makeArchive(format: "zip")
+                ),
+            ]
+            if fileCount >= 2 {
+                pdfItems.insert(WheelItem(
+                    id: "tool:mergepdf", label: "MERGE", subtitle: "combine PDFs",
+                    symbol: "doc.on.doc.fill", family: .document, children: [], actionKind: .mergePDF
+                ), at: 1)
+            } else {
+                pdfItems.insert(WheelItem(
+                    id: "tool:splitpdf", label: "SPLIT", subtitle: "pages to PDFs",
+                    symbol: "scissors", family: .document, children: [], actionKind: .splitPDF
+                ), at: 1)
+            }
+            return pdfItems
         }
 
-        // Order favorites first when configured in Settings
+        // Build primary shrink wedge when source is compressible (image/video/audio)
+        var head: [WheelItem] = []
+        if canCompress(sourceFormats: sourceFormats) {
+            head.append(WheelItem(
+                id: "tool:compress",
+                label: "SHRINK",
+                subtitle: "compress copy",
+                symbol: "arrow.down.right.and.arrow.up.left",
+                family: .subtitle,
+                children: [],
+                actionKind: .compress
+            ))
+        }
+
+        if formats.count + head.count <= 8 {
+            return head + formats.map(makeItem)
+        }
+
         let ordered: [String]
         if !pinned.isEmpty {
             let favs = pinned.filter { formats.contains($0) }
@@ -200,10 +253,11 @@ enum PeelTheme {
             ordered = formats
         }
 
-        let topSix = Array(ordered.prefix(6)).map(makeItem)
-        let overflow = Array(ordered.dropFirst(6))
+        let maxDirect = max(4, 6 - head.count)
+        let topDirect = Array(ordered.prefix(maxDirect)).map(makeItem)
+        let overflow = Array(ordered.dropFirst(maxDirect))
         if overflow.isEmpty {
-            return topSix
+            return head + topDirect
         }
         let moreChildren = overflow.map(makeItem)
         let moreItem = WheelItem(
@@ -215,16 +269,14 @@ enum PeelTheme {
             children: moreChildren,
             actionKind: .group
         )
-        return topSix + [moreItem]
+        return head + topDirect + [moreItem]
     }
 
     static func buildToolsItems(urls: [URL], sourceFormats: [String]) -> [WheelItem] {
         var items: [WheelItem] = []
         let allPDF = !sourceFormats.isEmpty && sourceFormats.allSatisfy { $0 == "pdf" }
         let hasImage = sourceFormats.contains { family(for: $0) == .image }
-        let canCompress = sourceFormats.allSatisfy {
-            ["jpg", "png", "heic", "webp", "tiff", "mp4", "mov", "mkv", "webm", "avi", "wmv", "mp3", "m4a", "ogg", "opus"].contains($0)
-        }
+        let canCompress = Self.canCompress(sourceFormats: sourceFormats)
 
         if canCompress && !sourceFormats.isEmpty {
             items.append(WheelItem(
