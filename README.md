@@ -13,10 +13,19 @@ Clean-room alternative to zero-click radial wheel converters — built around on
 
 ### 1. Install Dependencies
 ```bash
-brew install rust ffmpeg exiftool gh
+brew install rust ffmpeg webp exiftool gh
 ```
 
-### 2. Build & Check Environment
+### 2. Build & Launch the macOS Menu-Bar App (`Peel.app`)
+```bash
+./scripts/build_app.sh
+open build/Peel.app
+```
+- Drag files directly onto the radial wheel (or click **Choose Files...**).
+- Hold **`Shift` + Drag** to summon the floating wheel near your cursor.
+- Click **Shut Down** (window header or menu bar) to terminate active jobs, remove leftover `.peel-tmp-*` files, and quit cleanly.
+
+### 3. CLI Build & Environment Check
 ```bash
 cargo build --release
 ./target/release/peel doctor

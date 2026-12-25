@@ -41,6 +41,15 @@ enum Commands {
         file: PathBuf,
     },
 
+    /// Return valid common target formats for one or more input files (used by Peel.app wheel)
+    Targets {
+        #[arg(required = true)]
+        inputs: Vec<PathBuf>,
+
+        #[arg(long)]
+        json: bool,
+    },
+
     /// Print the full typed conversion matrix
     Matrix,
 
@@ -101,6 +110,20 @@ fn main() -> Result<()> {
             println!("{}", serde_json::to_string_pretty(&info)?);
         }
 
+        Commands::Targets { inputs, json } => {
+            let mut formats = Vec::with_capacity(inputs.len());
+            for input in &inputs {
+                formats.push(probe_file(input)?.format);
+            }
+            let targets = matrix::common_targets(&formats);
+            let exts: Vec<&str> = targets.iter().map(|t| t.ext()).collect();
+            if json {
+                println!("{}", serde_json::to_string(&exts)?);
+            } else {
+                println!("{}", exts.join(", "));
+            }
+        }
+
         Commands::Matrix => {
             for &from in ALL_FORMATS {
                 let targets = matrix::targets_for(from);
@@ -115,6 +138,7 @@ fn main() -> Result<()> {
         Commands::Doctor => {
             check_bin("ffmpeg", &["-version"], true);
             check_bin("ffprobe", &["-version"], true);
+            check_bin("cwebp", &["-version"], true);
             check_bin("/usr/bin/sips", &["--version"], true);
             check_bin("exiftool", &["-ver"], false);
         }
@@ -164,7 +188,12 @@ fn run_conversion(src: &Path, target: Format, out_dir: Option<&Path>) -> Result<
 }
 
 fn check_bin(name: &str, args: &[&str], required: bool) {
-    match Command::new(name).args(args).output() {
+    let resolved = if name.starts_with('/') {
+        PathBuf::from(name)
+    } else {
+        engine_ffmpeg::find_bin(name)
+    };
+    match Command::new(&resolved).args(args).output() {
         Ok(out) if out.status.success() => {
             let first = String::from_utf8_lossy(&out.stdout)
                 .lines()

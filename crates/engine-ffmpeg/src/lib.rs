@@ -1,8 +1,20 @@
 use core_engine::matrix::ConversionPlan;
 use core_engine::{ConversionError, Family, Format};
 use serde::Deserialize;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
+
+/// Resolve a CLI binary across PATH and standard Homebrew prefixes so Peel
+/// works identically from Terminal and from a Finder-launched `.app` bundle.
+pub fn find_bin(name: &str) -> PathBuf {
+    for prefix in ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"] {
+        let candidate = Path::new(prefix).join(name);
+        if candidate.is_file() {
+            return candidate;
+        }
+    }
+    PathBuf::from(name)
+}
 
 #[derive(Debug, Deserialize)]
 struct FfprobeOutput {
@@ -31,7 +43,7 @@ pub struct MediaInfo {
 }
 
 pub fn probe_media(path: &Path) -> Result<MediaInfo, ConversionError> {
-    let out = Command::new("ffprobe")
+    let out = Command::new(find_bin("ffprobe"))
         .arg("-v")
         .arg("error")
         .arg("-print_format")
@@ -76,13 +88,19 @@ pub fn probe_media(path: &Path) -> Result<MediaInfo, ConversionError> {
 }
 
 pub fn convert(plan: &ConversionPlan, src: &Path, dst: &Path) -> Result<(), ConversionError> {
+    // Route Image -> WebP via libwebp CLI (`cwebp`) because Homebrew FFmpeg
+    // builds often omit the `libwebp` encoder.
+    if plan.from.family() == Family::Image && plan.to == Format::Webp {
+        return convert_image_to_webp(plan.from, src, dst);
+    }
+
     let src_info = probe_media(src)?;
 
     if plan.requires_audio_stream && !src_info.has_audio {
         return Err(ConversionError::MissingAudioStream { to: plan.to });
     }
 
-    let mut cmd = Command::new("ffmpeg");
+    let mut cmd = Command::new(find_bin("ffmpeg"));
     cmd.arg("-y").arg("-hide_banner").arg("-loglevel").arg("error").arg("-i").arg(src);
 
     let can_remux = plan.allow_remux
@@ -213,6 +231,81 @@ pub fn convert(plan: &ConversionPlan, src: &Path, dst: &Path) -> Result<(), Conv
                 });
             }
         }
+    }
+
+    Ok(())
+}
+
+fn convert_image_to_webp(from: Format, src: &Path, dst: &Path) -> Result<(), ConversionError> {
+    let needs_png_stage = !matches!(from, Format::Png | Format::Jpg | Format::Tiff | Format::Webp);
+    let staged_png = if needs_png_stage {
+        let mut p = dst.to_path_buf();
+        p.set_extension("stage.png");
+        let sips = Command::new("/usr/bin/sips")
+            .arg("-s")
+            .arg("format")
+            .arg("png")
+            .arg(src)
+            .arg("--out")
+            .arg(&p)
+            .output()
+            .map_err(|e| ConversionError::EngineFailed {
+                engine: "macos-sips",
+                detail: format!("failed to stage PNG for cwebp: {e}"),
+            })?;
+        if !sips.status.success() {
+            let _ = std::fs::remove_file(&p);
+            return Err(ConversionError::EngineFailed {
+                engine: "macos-sips",
+                detail: String::from_utf8_lossy(&sips.stderr).trim().to_string(),
+            });
+        }
+        Some(p)
+    } else {
+        None
+    };
+
+    let cwebp_input = staged_png.as_deref().unwrap_or(src);
+    let out = Command::new(find_bin("cwebp"))
+        .arg("-quiet")
+        .arg("-q")
+        .arg("85")
+        .arg(cwebp_input)
+        .arg("-o")
+        .arg(dst)
+        .output();
+
+    if let Some(ref p) = staged_png {
+        let _ = std::fs::remove_file(p);
+    }
+
+    let out = out.map_err(|e| ConversionError::EngineFailed {
+        engine: "cwebp",
+        detail: format!("failed to launch cwebp (install via `brew install webp`): {e}"),
+    })?;
+
+    if !out.status.success() {
+        return Err(ConversionError::EngineFailed {
+            engine: "cwebp",
+            detail: String::from_utf8_lossy(&out.stderr).trim().to_string(),
+        });
+    }
+
+    // Verify the resulting WebP with ffprobe or dwebp
+    let info = Command::new(find_bin("ffprobe"))
+        .arg("-v")
+        .arg("error")
+        .arg(dst)
+        .output()
+        .map_err(|e| ConversionError::VerificationFailed {
+            stage: "webp_probe",
+            detail: e.to_string(),
+        })?;
+    if !info.status.success() {
+        return Err(ConversionError::VerificationFailed {
+            stage: "webp_probe",
+            detail: String::from_utf8_lossy(&info.stderr).trim().to_string(),
+        });
     }
 
     Ok(())

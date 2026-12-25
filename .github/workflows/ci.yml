@@ -16,7 +16,7 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
 
       - name: Install media tools
-        run: brew install ffmpeg exiftool
+        run: brew install ffmpeg webp exiftool
 
       - name: Build workspace
         run: cargo build --workspace --release
