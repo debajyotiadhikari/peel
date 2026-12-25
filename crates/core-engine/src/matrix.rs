@@ -8,6 +8,7 @@ pub enum QualityPreset {
     #[default]
     Balanced,
     Compact,
+    Tiny,
 }
 
 impl QualityPreset {
@@ -15,7 +16,8 @@ impl QualityPreset {
         match raw.trim().to_ascii_lowercase().as_str() {
             "max" | "lossless" | "high" => Some(Self::Max),
             "balanced" | "default" | "medium" => Some(Self::Balanced),
-            "compact" | "small" | "smallest" | "low" => Some(Self::Compact),
+            "compact" | "small" | "low" => Some(Self::Compact),
+            "tiny" | "smallest" | "min" => Some(Self::Tiny),
             _ => None,
         }
     }
@@ -90,7 +92,7 @@ pub fn plan_with_preset(
         preset,
         requires_audio_stream: from.family() == Family::Video && to.family() == Family::Audio,
         flatten_alpha_white: from.family() == Family::Image && to == Format::Jpg,
-        allow_remux: preset != QualityPreset::Compact
+        allow_remux: !matches!(preset, QualityPreset::Compact | QualityPreset::Tiny)
             && matches!(
                 (from, to),
                 (Format::Mov, Format::Mp4) | (Format::Mkv, Format::Mp4) | (Format::Mp4, Format::Mkv)
@@ -103,7 +105,7 @@ pub fn compression_plan(from: Format, preset: QualityPreset) -> Result<Conversio
     let engine = match from {
         Format::Jpg | Format::Png | Format::Heic | Format::Tiff | Format::Pdf => Engine::MacosNative,
         Format::Webp => Engine::Ffmpeg,
-        Format::Mp4 | Format::Mov | Format::Mkv | Format::Webm | Format::Avi | Format::Wmv
+        Format::Mp4 | Format::H265 | Format::Av1 | Format::Mov | Format::Mkv | Format::Webm | Format::Avi | Format::Wmv
         | Format::M4v | Format::Flv | Format::Ts | Format::ThreeGp => Engine::Ffmpeg,
         Format::Mp3 | Format::M4a | Format::Ogg | Format::Opus | Format::Aac | Format::Wma => Engine::Ffmpeg,
         _ => {
@@ -131,6 +133,9 @@ pub const ALL_FORMATS: &[Format] = &[
     Format::Bmp,
     Format::Gif,
     Format::Mp4,
+    Format::H265,
+    Format::Av1,
+    Format::Prores,
     Format::Mov,
     Format::Mkv,
     Format::Avi,
@@ -142,6 +147,7 @@ pub const ALL_FORMATS: &[Format] = &[
     Format::ThreeGp,
     Format::Mp3,
     Format::M4a,
+    Format::Alac,
     Format::Wav,
     Format::Flac,
     Format::Ogg,

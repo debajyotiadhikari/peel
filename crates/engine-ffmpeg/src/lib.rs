@@ -1,11 +1,13 @@
 use core_engine::matrix::{ConversionPlan, QualityPreset};
 use core_engine::{ConversionError, Family, Format};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::io::{BufRead, BufReader};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use uuid::Uuid;
 
 /// Resolve a CLI binary across Homebrew prefixes and PATH so Peel
 /// works identically from Terminal and from a Finder-launched `.app` bundle.
@@ -19,13 +21,72 @@ pub fn find_bin(name: &str) -> PathBuf {
     PathBuf::from(name)
 }
 
-/// Shared registry of active child process group IDs for instant `killpg` cancellation / shutdown.
+/// Prevent filenames starting with `-` from being parsed as CLI flags.
+pub fn safe_path_arg(path: &Path) -> PathBuf {
+    let s = path.to_string_lossy();
+    if path.is_relative() && s.starts_with('-') {
+        PathBuf::from(format!("./{s}"))
+    } else {
+        path.to_path_buf()
+    }
+}
+
+/// Check which encoders the installed FFmpeg actually supports.
+#[derive(Debug, Clone, Serialize)]
+pub struct EncoderCapabilities {
+    pub libx264: bool,
+    pub libx265: bool,
+    pub libsvtav1: bool,
+    pub libvpx_vp9: bool,
+    pub prores_ks: bool,
+    pub libopus: bool,
+    pub libvorbis: bool,
+    pub alac: bool,
+}
+
+pub fn probe_capabilities() -> EncoderCapabilities {
+    let out = Command::new(find_bin("ffmpeg"))
+        .arg("-hide_banner")
+        .arg("-encoders")
+        .output()
+        .ok()
+        .map(|o| String::from_utf8_lossy(&o.stdout).to_string())
+        .unwrap_or_default();
+
+    let has = |enc: &str| {
+        out.lines().any(|line| {
+            line.split_whitespace().nth(1) == Some(enc)
+        })
+    };
+
+    EncoderCapabilities {
+        libx264: has("libx264"),
+        libx265: has("libx265"),
+        libsvtav1: has("libsvtav1"),
+        libvpx_vp9: has("libvpx-vp9"),
+        prores_ks: has("prores_ks"),
+        libopus: has("libopus"),
+        libvorbis: has("libvorbis"),
+        alac: has("alac"),
+    }
+}
+
+/// Shared registry of active child process groups + cancel flag for instant Esc/Shut Down.
 #[derive(Clone, Default)]
 pub struct ProcessRegistry {
     pgids: Arc<Mutex<Vec<u32>>>,
+    cancelled: Arc<AtomicBool>,
 }
 
 impl ProcessRegistry {
+    pub fn reset_cancel(&self) {
+        self.cancelled.store(false, Ordering::SeqCst);
+    }
+
+    pub fn is_cancelled(&self) -> bool {
+        self.cancelled.load(Ordering::SeqCst)
+    }
+
     pub fn register(&self, pgid: u32) {
         if let Ok(mut list) = self.pgids.lock() {
             list.push(pgid);
@@ -39,6 +100,7 @@ impl ProcessRegistry {
     }
 
     pub fn kill_all(&self) {
+        self.cancelled.store(true, Ordering::SeqCst);
         let snapshot: Vec<u32> = self
             .pgids
             .lock()
@@ -50,11 +112,22 @@ impl ProcessRegistry {
     }
 }
 
-pub fn kill_process_group(pgid: u32) {
+fn kill_process_group(pgid: u32) {
     let target = format!("-{pgid}");
     let _ = Command::new("/bin/kill").arg("-TERM").arg(&target).status();
-    std::thread::sleep(std::time::Duration::from_millis(250));
+    std::thread::sleep(std::time::Duration::from_millis(180));
     let _ = Command::new("/bin/kill").arg("-KILL").arg(&target).status();
+}
+
+struct TempPathGuard(PathBuf);
+impl Drop for TempPathGuard {
+    fn drop(&mut self) {
+        if self.0.is_dir() {
+            let _ = std::fs::remove_dir_all(&self.0);
+        } else if self.0.exists() {
+            let _ = std::fs::remove_file(&self.0);
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -74,7 +147,12 @@ struct FfprobeOutput {
 struct FfprobeStream {
     codec_type: Option<String>,
     codec_name: Option<String>,
+    codec_tag_string: Option<String>,
     color_transfer: Option<String>,
+    width: Option<u32>,
+    height: Option<u32>,
+    avg_frame_rate: Option<String>,
+    channels: Option<u32>,
     disposition: Option<FfprobeDisposition>,
 }
 
@@ -88,12 +166,17 @@ struct FfprobeFormat {
     duration: Option<String>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize)]
 pub struct MediaInfo {
     pub has_video: bool,
     pub has_audio: bool,
     pub video_codec: Option<String>,
+    pub video_tag: Option<String>,
     pub audio_codec: Option<String>,
+    pub audio_channels: u32,
+    pub width: u32,
+    pub height: u32,
+    pub fps: f64,
     pub is_hdr: bool,
     pub duration_secs: Option<f64>,
 }
@@ -106,7 +189,7 @@ pub fn probe_media(path: &Path) -> Result<MediaInfo, ConversionError> {
         .arg("json")
         .arg("-show_streams")
         .arg("-show_format")
-        .arg(path)
+        .arg(safe_path_arg(path))
         .output()
         .map_err(|e| ConversionError::EngineFailed {
             engine: "ffprobe",
@@ -127,28 +210,47 @@ pub fn probe_media(path: &Path) -> Result<MediaInfo, ConversionError> {
         })?;
 
     let streams = parsed.streams.unwrap_or_default();
-    // Exclude embedded album art (`attached_pic == 1`) so MP3s stay pure audio!
     let video = streams.iter().find(|s| {
         s.codec_type.as_deref() == Some("video")
             && s.disposition.as_ref().and_then(|d| d.attached_pic).unwrap_or(0) == 0
     });
     let audio = streams.iter().find(|s| s.codec_type.as_deref() == Some("audio"));
+    let fps = video
+        .and_then(|v| v.avg_frame_rate.as_deref())
+        .and_then(parse_ratio)
+        .unwrap_or(30.0);
     let is_hdr = video
         .and_then(|v| v.color_transfer.as_deref())
         .is_some_and(|t| matches!(t, "smpte2084" | "arib-std-b67"));
     let duration_secs = parsed
         .format
         .and_then(|f| f.duration)
-        .and_then(|d| d.parse::<f64>().ok());
+        .and_then(|d| d.parse::<f64>().ok())
+        .filter(|&d| d > 0.0 && d.is_finite());
 
     Ok(MediaInfo {
         has_video: video.is_some(),
         has_audio: audio.is_some(),
         video_codec: video.and_then(|s| s.codec_name.clone()),
+        video_tag: video.and_then(|s| s.codec_tag_string.clone()),
         audio_codec: audio.and_then(|s| s.codec_name.clone()),
+        audio_channels: audio.and_then(|s| s.channels).unwrap_or(0),
+        width: video.and_then(|s| s.width).unwrap_or(0),
+        height: video.and_then(|s| s.height).unwrap_or(0),
+        fps,
         is_hdr,
         duration_secs,
     })
+}
+
+fn parse_ratio(s: &str) -> Option<f64> {
+    let (num, den) = s.split_once('/')?;
+    let n: f64 = num.parse().ok()?;
+    let d: f64 = den.parse().ok()?;
+    if d <= 0.0 || n <= 0.0 {
+        return None;
+    }
+    Some(n / d)
 }
 
 pub fn convert(plan: &ConversionPlan, src: &Path, dst: &Path) -> Result<(), ConversionError> {
@@ -165,8 +267,12 @@ pub fn convert_with_progress<F>(
 where
     F: FnMut(ProgressEvent),
 {
+    if registry.is_some_and(|r| r.is_cancelled()) {
+        return Err(ConversionError::EngineFailed { engine: "ffmpeg", detail: "cancelled".into() });
+    }
+
     if plan.from.family() == Family::Image && plan.to == Format::Webp {
-        return convert_image_to_webp(plan, src, dst);
+        return convert_image_to_webp(plan, src, dst, registry);
     }
 
     let src_info = probe_media(src)?;
@@ -174,157 +280,128 @@ where
         return Err(ConversionError::MissingAudioStream { to: plan.to });
     }
 
-    let mut cmd = Command::new(find_bin("ffmpeg"));
-    cmd.arg("-y")
-        .arg("-nostdin")
-        .arg("-hide_banner")
-        .arg("-loglevel")
-        .arg("error")
-        .arg("-progress")
-        .arg("pipe:1")
-        .arg("-nostats")
-        .arg("-i")
-        .arg(src);
-
+    let mut cmd = base_ffmpeg_cmd(src);
     let can_remux = plan.allow_remux
         && !src_info.is_hdr
         && matches!(src_info.video_codec.as_deref(), Some("h264" | "hevc"))
         && (!src_info.has_audio || matches!(src_info.audio_codec.as_deref(), Some("aac")));
 
-    let (crf_h264, crf_vp9, audio_bitrate) = match plan.preset {
-        QualityPreset::Max => ("16", "24", "256k"),
-        QualityPreset::Balanced => ("20", "30", "192k"),
-        QualityPreset::Compact => ("26", "36", "128k"),
+    let (crf_h264, crf_h265, crf_av1, crf_vp9, audio_k, opus_k, ogg_q) = match plan.preset {
+        QualityPreset::Max => ("16", "20", "24", "24", "256k", "192k", "7"),
+        QualityPreset::Balanced => ("20", "25", "30", "30", "192k", "128k", "5"),
+        QualityPreset::Compact => ("26", "30", "36", "36", "128k", "64k", "3"),
+        QualityPreset::Tiny => ("31", "34", "42", "42", "96k", "32k", "1"),
     };
 
     if can_remux {
-        cmd.arg("-map").arg("0:v:0");
-        if src_info.has_audio {
-            cmd.arg("-map").arg("0:a:0?");
+        if plan.to == Format::Mkv {
+            cmd.arg("-map").arg("0");
+        } else {
+            add_primary_maps(&mut cmd, src_info.has_audio);
         }
         cmd.arg("-c").arg("copy");
+        if src_info.video_codec.as_deref() == Some("hevc") && matches!(plan.to, Format::Mp4 | Format::Mov) {
+            cmd.arg("-tag:v").arg("hvc1");
+        }
         if matches!(plan.to, Format::Mp4 | Format::Mov) {
             cmd.arg("-movflags").arg("+faststart");
         }
     } else {
+        let vf_even = "scale=trunc(iw/2)*2:trunc(ih/2)*2";
+        let vf_hdr = "scale=trunc(iw/2)*2:trunc(ih/2)*2,colorspace=all=bt709:iall=bt2020:fast=1";
+        let vf = if src_info.is_hdr { vf_hdr } else { vf_even };
+
         match plan.to {
+            Format::H265 => {
+                add_primary_maps(&mut cmd, src_info.has_audio);
+                cmd.arg("-vf").arg(vf)
+                    .arg("-c:v").arg("libx265")
+                    .arg("-tag:v").arg("hvc1")
+                    .arg("-pix_fmt").arg("yuv420p")
+                    .arg("-preset").arg("medium")
+                    .arg("-crf").arg(crf_h265)
+                    .arg("-movflags").arg("+faststart");
+                add_aac_if(&mut cmd, src_info.has_audio, audio_k);
+            }
+            Format::Av1 => {
+                add_primary_maps(&mut cmd, src_info.has_audio);
+                cmd.arg("-vf").arg(vf)
+                    .arg("-c:v").arg("libsvtav1")
+                    .arg("-pix_fmt").arg("yuv420p")
+                    .arg("-preset").arg("6")
+                    .arg("-crf").arg(crf_av1)
+                    .arg("-movflags").arg("+faststart");
+                add_aac_if(&mut cmd, src_info.has_audio, audio_k);
+            }
+            Format::Prores => {
+                add_primary_maps(&mut cmd, src_info.has_audio);
+                cmd.arg("-vf").arg(vf_even)
+                    .arg("-c:v").arg("prores_ks")
+                    .arg("-profile:v").arg("2")
+                    .arg("-pix_fmt").arg("yuv422p10le");
+                if src_info.has_audio {
+                    cmd.arg("-c:a").arg("pcm_s16le");
+                }
+            }
             Format::Mp4 | Format::Mov | Format::M4v => {
-                cmd.arg("-map").arg("0:v:0");
-                if src_info.has_audio {
-                    cmd.arg("-map").arg("0:a:0?");
-                }
-                let vf = if src_info.is_hdr {
-                    "scale=trunc(iw/2)*2:trunc(ih/2)*2,colorspace=all=bt709:iall=bt2020:fast=1"
-                } else {
-                    "scale=trunc(iw/2)*2:trunc(ih/2)*2"
-                };
-                cmd.arg("-vf")
-                    .arg(vf)
-                    .arg("-c:v")
-                    .arg("libx264")
-                    .arg("-pix_fmt")
-                    .arg("yuv420p")
-                    .arg("-preset")
-                    .arg("medium")
-                    .arg("-crf")
-                    .arg(crf_h264)
-                    .arg("-movflags")
-                    .arg("+faststart");
-                if src_info.has_audio {
-                    cmd.arg("-c:a").arg("aac").arg("-b:a").arg(audio_bitrate);
-                }
-            }
-            Format::Flv => {
-                cmd.arg("-map").arg("0:v:0");
-                if src_info.has_audio {
-                    cmd.arg("-map").arg("0:a:0?");
-                }
-                cmd.arg("-vf").arg("scale=trunc(iw/2)*2:trunc(ih/2)*2")
-                    .arg("-c:v").arg("flv1")
-                    .arg("-pix_fmt").arg("yuv420p")
-                    .arg("-q:v").arg("4");
-                if src_info.has_audio {
-                    cmd.arg("-c:a").arg("libmp3lame").arg("-ar").arg("44100").arg("-b:a").arg("128k");
-                }
-            }
-            Format::Ts => {
-                cmd.arg("-map").arg("0:v:0");
-                if src_info.has_audio {
-                    cmd.arg("-map").arg("0:a:0?");
-                }
-                cmd.arg("-vf").arg("scale=trunc(iw/2)*2:trunc(ih/2)*2")
+                add_primary_maps(&mut cmd, src_info.has_audio);
+                cmd.arg("-vf").arg(vf)
                     .arg("-c:v").arg("libx264")
                     .arg("-pix_fmt").arg("yuv420p")
-                    .arg("-crf").arg(crf_h264);
-                if src_info.has_audio {
-                    cmd.arg("-c:a").arg("aac").arg("-b:a").arg(audio_bitrate);
-                }
-            }
-            Format::ThreeGp => {
-                cmd.arg("-map").arg("0:v:0");
-                if src_info.has_audio {
-                    cmd.arg("-map").arg("0:a:0?");
-                }
-                cmd.arg("-vf").arg("scale=trunc(iw/2)*2:trunc(ih/2)*2")
-                    .arg("-c:v").arg("libx264")
-                    .arg("-pix_fmt").arg("yuv420p")
-                    .arg("-crf").arg(crf_h264);
-                if src_info.has_audio {
-                    cmd.arg("-c:a").arg("aac").arg("-ar").arg("44100").arg("-b:a").arg("96k");
-                }
+                    .arg("-preset").arg("medium")
+                    .arg("-crf").arg(crf_h264)
+                    .arg("-movflags").arg("+faststart");
+                add_aac_if(&mut cmd, src_info.has_audio, audio_k);
             }
             Format::Mkv => {
-                cmd.arg("-map").arg("0:v:0");
-                if src_info.has_audio {
-                    cmd.arg("-map").arg("0:a:0?");
-                }
-                cmd.arg("-vf")
-                    .arg("scale=trunc(iw/2)*2:trunc(ih/2)*2")
-                    .arg("-c:v")
-                    .arg("libx264")
-                    .arg("-pix_fmt")
-                    .arg("yuv420p")
-                    .arg("-crf")
-                    .arg(crf_h264);
-                if src_info.has_audio {
-                    cmd.arg("-c:a").arg("aac").arg("-b:a").arg(audio_bitrate);
-                }
+                add_primary_maps(&mut cmd, src_info.has_audio);
+                cmd.arg("-vf").arg(vf)
+                    .arg("-c:v").arg("libx264")
+                    .arg("-pix_fmt").arg("yuv420p")
+                    .arg("-crf").arg(crf_h264);
+                add_aac_if(&mut cmd, src_info.has_audio, audio_k);
             }
             Format::Webm => {
-                cmd.arg("-map").arg("0:v:0");
+                add_primary_maps(&mut cmd, src_info.has_audio);
+                cmd.arg("-vf").arg(vf)
+                    .arg("-c:v").arg("libvpx-vp9")
+                    .arg("-crf").arg(crf_vp9)
+                    .arg("-b:v").arg("0");
                 if src_info.has_audio {
-                    cmd.arg("-map").arg("0:a:0?");
-                }
-                cmd.arg("-vf")
-                    .arg("scale=trunc(iw/2)*2:trunc(ih/2)*2")
-                    .arg("-c:v")
-                    .arg("libvpx-vp9")
-                    .arg("-crf")
-                    .arg(crf_vp9)
-                    .arg("-b:v")
-                    .arg("0");
-                if src_info.has_audio {
-                    cmd.arg("-c:a").arg("libopus").arg("-b:a").arg("128k");
+                    cmd.arg("-c:a").arg("libopus").arg("-b:a").arg(opus_k);
                 }
             }
             Format::Avi => {
-                cmd.arg("-map").arg("0:v:0");
+                add_primary_maps(&mut cmd, src_info.has_audio);
+                cmd.arg("-vf").arg(vf_even).arg("-c:v").arg("mpeg4").arg("-pix_fmt").arg("yuv420p").arg("-q:v").arg("4");
                 if src_info.has_audio {
-                    cmd.arg("-map").arg("0:a:0?");
-                }
-                cmd.arg("-c:v").arg("mpeg4").arg("-pix_fmt").arg("yuv420p").arg("-q:v").arg("4");
-                if src_info.has_audio {
-                    cmd.arg("-c:a").arg("libmp3lame").arg("-b:a").arg(audio_bitrate);
+                    cmd.arg("-c:a").arg("libmp3lame").arg("-b:a").arg(audio_k);
                 }
             }
             Format::Wmv => {
-                cmd.arg("-map").arg("0:v:0");
+                add_primary_maps(&mut cmd, src_info.has_audio);
+                cmd.arg("-vf").arg(vf_even).arg("-c:v").arg("wmv2").arg("-pix_fmt").arg("yuv420p").arg("-q:v").arg("4");
                 if src_info.has_audio {
-                    cmd.arg("-map").arg("0:a:0?");
+                    cmd.arg("-c:a").arg("wmav2").arg("-b:a").arg(audio_k);
                 }
-                cmd.arg("-c:v").arg("wmv2").arg("-pix_fmt").arg("yuv420p").arg("-q:v").arg("4");
+            }
+            Format::Flv => {
+                add_primary_maps(&mut cmd, src_info.has_audio);
+                cmd.arg("-vf").arg(vf_even).arg("-c:v").arg("flv1").arg("-pix_fmt").arg("yuv420p").arg("-q:v").arg("4");
                 if src_info.has_audio {
-                    cmd.arg("-c:a").arg("wmav2").arg("-b:a").arg(audio_bitrate);
+                    cmd.arg("-c:a").arg("libmp3lame").arg("-ar").arg("44100").arg("-b:a").arg(audio_k);
+                }
+            }
+            Format::Ts => {
+                add_primary_maps(&mut cmd, src_info.has_audio);
+                cmd.arg("-vf").arg(vf).arg("-c:v").arg("libx264").arg("-pix_fmt").arg("yuv420p").arg("-crf").arg(crf_h264);
+                add_aac_if(&mut cmd, src_info.has_audio, audio_k);
+            }
+            Format::ThreeGp => {
+                add_primary_maps(&mut cmd, src_info.has_audio);
+                cmd.arg("-vf").arg(vf).arg("-c:v").arg("libx264").arg("-pix_fmt").arg("yuv420p").arg("-crf").arg(crf_h264);
+                if src_info.has_audio {
+                    cmd.arg("-c:a").arg("aac").arg("-ar").arg("44100").arg("-b:a").arg("96k");
                 }
             }
             Format::Gif => {
@@ -333,10 +410,13 @@ where
                 );
             }
             Format::Mp3 => {
-                cmd.arg("-map").arg("0:a:0").arg("-vn").arg("-c:a").arg("libmp3lame").arg("-b:a").arg(audio_bitrate);
+                cmd.arg("-map").arg("0:a:0").arg("-vn").arg("-c:a").arg("libmp3lame").arg("-b:a").arg(audio_k);
             }
             Format::M4a => {
-                cmd.arg("-map").arg("0:a:0").arg("-vn").arg("-c:a").arg("aac").arg("-b:a").arg(audio_bitrate).arg("-movflags").arg("+faststart");
+                cmd.arg("-map").arg("0:a:0").arg("-vn").arg("-c:a").arg("aac").arg("-b:a").arg(audio_k).arg("-movflags").arg("+faststart");
+            }
+            Format::Alac => {
+                cmd.arg("-map").arg("0:a:0").arg("-vn").arg("-c:a").arg("alac").arg("-movflags").arg("+faststart");
             }
             Format::Wav => {
                 cmd.arg("-map").arg("0:a:0").arg("-vn").arg("-c:a").arg("pcm_s16le");
@@ -345,19 +425,26 @@ where
                 cmd.arg("-map").arg("0:a:0").arg("-vn").arg("-c:a").arg("flac");
             }
             Format::Ogg => {
-                cmd.arg("-map").arg("0:a:0").arg("-vn").arg("-c:a").arg("libvorbis").arg("-q:a").arg("5");
+                // Homebrew FFmpeg 9.1 omits libvorbis; fall back to built-in vorbis (stereo required!)
+                let caps = probe_capabilities();
+                cmd.arg("-map").arg("0:a:0").arg("-vn");
+                if caps.libvorbis {
+                    cmd.arg("-c:a").arg("libvorbis").arg("-q:a").arg(ogg_q);
+                } else {
+                    cmd.arg("-c:a").arg("vorbis").arg("-strict").arg("-2").arg("-ac").arg("2").arg("-q:a").arg(ogg_q);
+                }
             }
             Format::Opus => {
-                cmd.arg("-map").arg("0:a:0").arg("-vn").arg("-c:a").arg("libopus").arg("-b:a").arg("128k");
+                cmd.arg("-map").arg("0:a:0").arg("-vn").arg("-c:a").arg("libopus").arg("-b:a").arg(opus_k);
             }
             Format::Aiff => {
                 cmd.arg("-map").arg("0:a:0").arg("-vn").arg("-c:a").arg("pcm_s16be");
             }
             Format::Aac => {
-                cmd.arg("-map").arg("0:a:0").arg("-vn").arg("-c:a").arg("aac").arg("-b:a").arg(audio_bitrate);
+                cmd.arg("-map").arg("0:a:0").arg("-vn").arg("-c:a").arg("aac").arg("-b:a").arg(audio_k);
             }
             Format::Wma => {
-                cmd.arg("-map").arg("0:a:0").arg("-vn").arg("-c:a").arg("wmav2").arg("-b:a").arg(audio_bitrate);
+                cmd.arg("-map").arg("0:a:0").arg("-vn").arg("-c:a").arg("wmav2").arg("-b:a").arg(audio_k);
             }
             other => {
                 return Err(ConversionError::EngineFailed {
@@ -368,8 +455,166 @@ where
         }
     }
 
-    cmd.arg(dst)
-        .stdin(Stdio::null())
+    cmd.arg(safe_path_arg(dst));
+    run_ffmpeg_spawn(cmd, src_info.duration_secs.unwrap_or(0.0), registry, &mut on_progress)?;
+    verify_media_output(&src_info, dst, plan.to)
+}
+
+/// 2-pass target-size video compression with private passlog cleanup,
+/// overshoot retry, and codec/duration verification.
+pub fn shrink_video_to_target<F>(
+    src: &Path,
+    dst: &Path,
+    target_bytes: u64,
+    codec: Format,
+    max_height: Option<u32>,
+    registry: Option<&ProcessRegistry>,
+    mut on_progress: F,
+) -> Result<(), ConversionError>
+where
+    F: FnMut(ProgressEvent),
+{
+    let src_info = probe_media(src)?;
+    let duration = src_info.duration_secs.ok_or_else(|| ConversionError::EngineFailed {
+        engine: "ffmpeg",
+        detail: "cannot calculate target bitrate without valid video duration".into(),
+    })?;
+
+    let pass_dir = std::env::temp_dir().join(format!("peel-pass-{}", Uuid::new_v4()));
+    std::fs::create_dir_all(&pass_dir)?;
+    let _pass_guard = TempPathGuard(pass_dir.clone());
+    let pass_prefix = pass_dir.join("stats");
+
+    let attempt_target = |goal_bytes: u64, prog_base: f32, prog_span: f32, cb: &mut F| -> Result<(), ConversionError> {
+        let overhead = if duration < 10.0 || codec == Format::Ts { 0.88 } else { 0.94 };
+        let total_kbps = ((goal_bytes as f64 * 8.0) / (duration * 1000.0)) * overhead;
+        let audio_kbps = if src_info.has_audio {
+            (total_kbps * 0.14).clamp(48.0, 128.0)
+        } else {
+            0.0
+        };
+        let video_kbps = (total_kbps - audio_kbps).max(120.0);
+
+        let vf = match max_height {
+            Some(h) => format!("scale=-2:trunc(min(ih\\,{h})/2)*2"),
+            None => "scale=trunc(iw/2)*2:trunc(ih/2)*2".to_string(),
+        };
+
+        let (vcodec, extra_tag) = match codec {
+            Format::H265 => ("libx265", Some("hvc1")),
+            Format::Webm => ("libvpx-vp9", None),
+            _ => ("libx264", None),
+        };
+
+        // Pass 1
+        if registry.is_some_and(|r| r.is_cancelled()) {
+            return Err(ConversionError::EngineFailed { engine: "ffmpeg", detail: "cancelled".into() });
+        }
+        let mut p1 = base_ffmpeg_cmd(src);
+        p1.arg("-map").arg("0:v:0")
+            .arg("-vf").arg(&vf)
+            .arg("-c:v").arg(vcodec)
+            .arg("-b:v").arg(format!("{}k", video_kbps.round() as u64))
+            .arg("-pix_fmt").arg("yuv420p")
+            .arg("-pass").arg("1")
+            .arg("-passlogfile").arg(&pass_prefix)
+            .arg("-an")
+            .arg("-f").arg("null")
+            .arg("/dev/null");
+        run_ffmpeg_spawn(p1, duration, registry, &mut |ev| {
+            cb(ProgressEvent {
+                percent: prog_base + (ev.percent / 100.0) * (prog_span * 0.45),
+                speed: ev.speed,
+                eta_secs: ev.eta_secs,
+            });
+        })?;
+
+        // Pass 2
+        if registry.is_some_and(|r| r.is_cancelled()) {
+            return Err(ConversionError::EngineFailed { engine: "ffmpeg", detail: "cancelled".into() });
+        }
+        let mut p2 = base_ffmpeg_cmd(src);
+        add_primary_maps(&mut p2, src_info.has_audio);
+        p2.arg("-vf").arg(&vf)
+            .arg("-c:v").arg(vcodec)
+            .arg("-b:v").arg(format!("{}k", video_kbps.round() as u64))
+            .arg("-pix_fmt").arg("yuv420p")
+            .arg("-pass").arg("2")
+            .arg("-passlogfile").arg(&pass_prefix);
+        if let Some(tag) = extra_tag {
+            p2.arg("-tag:v").arg(tag);
+        }
+        if codec != Format::Webm {
+            p2.arg("-movflags").arg("+faststart");
+        }
+        if src_info.has_audio {
+            if codec == Format::Webm {
+                p2.arg("-c:a").arg("libopus").arg("-b:a").arg(format!("{}k", audio_kbps.round() as u64));
+            } else {
+                p2.arg("-c:a").arg("aac").arg("-b:a").arg(format!("{}k", audio_kbps.round() as u64));
+            }
+        }
+        p2.arg(safe_path_arg(dst));
+        run_ffmpeg_spawn(p2, duration, registry, &mut |ev| {
+            cb(ProgressEvent {
+                percent: prog_base + prog_span * 0.45 + (ev.percent / 100.0) * (prog_span * 0.55),
+                speed: ev.speed,
+                eta_secs: ev.eta_secs,
+            });
+        })
+    };
+
+    attempt_target(target_bytes, 0.0, 90.0, &mut on_progress)?;
+
+    // Single corrective retry if output overshot target by >5%
+    if let Ok(meta) = std::fs::metadata(dst) {
+        if meta.len() > (target_bytes as f64 * 1.05) as u64 {
+            let tighter = (target_bytes as f64 * 0.86) as u64;
+            let _ = attempt_target(tighter, 50.0, 49.0, &mut on_progress);
+        }
+    }
+
+    verify_media_output(&src_info, dst, codec)
+}
+
+fn base_ffmpeg_cmd(src: &Path) -> Command {
+    let mut cmd = Command::new(find_bin("ffmpeg"));
+    cmd.arg("-y")
+        .arg("-nostdin")
+        .arg("-hide_banner")
+        .arg("-loglevel")
+        .arg("error")
+        .arg("-progress")
+        .arg("pipe:1")
+        .arg("-nostats")
+        .arg("-i")
+        .arg(safe_path_arg(src));
+    cmd
+}
+
+fn add_primary_maps(cmd: &mut Command, has_audio: bool) {
+    cmd.arg("-map").arg("0:v:0");
+    if has_audio {
+        cmd.arg("-map").arg("0:a:0?");
+    }
+}
+
+fn add_aac_if(cmd: &mut Command, has_audio: bool, bitrate: &str) {
+    if has_audio {
+        cmd.arg("-c:a").arg("aac").arg("-b:a").arg(bitrate);
+    }
+}
+
+fn run_ffmpeg_spawn<F>(
+    mut cmd: Command,
+    duration_secs: f64,
+    registry: Option<&ProcessRegistry>,
+    on_progress: &mut F,
+) -> Result<(), ConversionError>
+where
+    F: FnMut(ProgressEvent),
+{
+    cmd.stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .process_group(0);
@@ -383,7 +628,6 @@ where
         reg.register(pgid);
     }
 
-    // Drain stderr on a background thread so a noisy FFmpeg run can never deadlock pipe buffers
     let stderr_handle = child.stderr.take().map(|err_pipe| {
         std::thread::spawn(move || {
             let mut buf = String::new();
@@ -393,9 +637,8 @@ where
         })
     });
 
-    let stdout = child.stdout.take();
-    let total_us = src_info.duration_secs.unwrap_or(0.0) * 1_000_000.0;
-    if let Some(out_stream) = stdout {
+    let total_us = duration_secs * 1_000_000.0;
+    if let Some(out_stream) = child.stdout.take() {
         let reader = BufReader::new(out_stream);
         let mut cur_speed: Option<String> = None;
         let mut cur_us: f64 = 0.0;
@@ -416,11 +659,7 @@ where
                     .and_then(|s| s.trim_end_matches('x').parse::<f64>().ok())
                     .filter(|&sp| sp > 0.05)
                     .map(|sp| ((total_us - cur_us).max(0.0) / 1_000_000.0) / sp);
-                on_progress(ProgressEvent {
-                    percent: pct,
-                    speed: cur_speed.clone(),
-                    eta_secs,
-                });
+                on_progress(ProgressEvent { percent: pct, speed: cur_speed.clone(), eta_secs });
             }
         }
     }
@@ -448,89 +687,109 @@ where
             },
         });
     }
-
-    // Strict FFprobe post-conversion verification
-    if matches!(plan.to.family(), Family::Video | Family::Audio) {
-        let dst_info = probe_media(dst)?;
-        if plan.to.family() == Family::Video && !dst_info.has_video {
-            return Err(ConversionError::VerificationFailed {
-                stage: "ffprobe_video_stream",
-                detail: "converted video has no video stream".to_string(),
-            });
-        }
-        if plan.to.family() == Family::Audio && !dst_info.has_audio {
-            return Err(ConversionError::VerificationFailed {
-                stage: "ffprobe_audio_stream",
-                detail: "converted audio has no audio stream".to_string(),
-            });
-        }
-        if let (Some(src_d), Some(dst_d)) = (src_info.duration_secs, dst_info.duration_secs) {
-            if src_d > 0.5 && (src_d - dst_d).abs() > (src_d * 0.05).max(0.75) {
-                return Err(ConversionError::VerificationFailed {
-                    stage: "ffprobe_duration",
-                    detail: format!("duration mismatch: source {src_d:.2}s vs output {dst_d:.2}s"),
-                });
-            }
-        }
-    }
-
     Ok(())
 }
 
-fn convert_image_to_webp(plan: &ConversionPlan, src: &Path, dst: &Path) -> Result<(), ConversionError> {
+fn verify_media_output(src_info: &MediaInfo, dst: &Path, target: Format) -> Result<(), ConversionError> {
+    if !matches!(target.family(), Family::Video | Family::Audio) {
+        return Ok(());
+    }
+    let dst_info = probe_media(dst)?;
+    if target.family() == Family::Video && !dst_info.has_video {
+        return Err(ConversionError::VerificationFailed {
+            stage: "ffprobe_video_stream",
+            detail: "converted video has no video stream".to_string(),
+        });
+    }
+    if target.family() == Family::Audio && !dst_info.has_audio {
+        return Err(ConversionError::VerificationFailed {
+            stage: "ffprobe_audio_stream",
+            detail: "converted audio has no audio stream".to_string(),
+        });
+    }
+    if target == Format::H265 && dst_info.video_codec.as_deref() != Some("hevc") {
+        return Err(ConversionError::VerificationFailed {
+            stage: "hevc_codec",
+            detail: format!("expected hevc stream, got {:?}", dst_info.video_codec),
+        });
+    }
+    if target == Format::Av1 && dst_info.video_codec.as_deref() != Some("av1") {
+        return Err(ConversionError::VerificationFailed {
+            stage: "av1_codec",
+            detail: format!("expected av1 stream, got {:?}", dst_info.video_codec),
+        });
+    }
+    if let (Some(src_d), Some(dst_d)) = (src_info.duration_secs, dst_info.duration_secs) {
+        if src_d > 0.5 && (src_d - dst_d).abs() > (src_d * 0.05).max(0.75) {
+            return Err(ConversionError::VerificationFailed {
+                stage: "ffprobe_duration",
+                detail: format!("duration mismatch: source {src_d:.2}s vs output {dst_d:.2}s"),
+            });
+        }
+    }
+    Ok(())
+}
+
+fn convert_image_to_webp(
+    plan: &ConversionPlan,
+    src: &Path,
+    dst: &Path,
+    registry: Option<&ProcessRegistry>,
+) -> Result<(), ConversionError> {
     let quality = match plan.preset {
         QualityPreset::Max => "95",
         QualityPreset::Balanced => "85",
         QualityPreset::Compact => "68",
+        QualityPreset::Tiny => "45",
     };
 
-    // Stage through PNG for non-native cwebp inputs AND JPEGs/HEICs so EXIF orientation is baked!
     let needs_png_stage = !matches!(plan.from, Format::Png | Format::Webp);
-    let staged_png = if needs_png_stage {
-        let mut p = dst.to_path_buf();
-        p.set_extension("stage.png");
+    let _stage_guard: Option<TempPathGuard>;
+    let cwebp_input: PathBuf;
+
+    if needs_png_stage {
+        let stage_path = dst
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or_else(|| Path::new("."))
+            .join(format!(".peel-tmp-stage-{}.png", Uuid::new_v4()));
         let sips = Command::new("/usr/bin/sips")
-            .arg("-s")
-            .arg("format")
-            .arg("png")
-            .arg(src)
-            .arg("--out")
-            .arg(&p)
+            .arg("-s").arg("format").arg("png")
+            .arg(safe_path_arg(src))
+            .arg("--out").arg(&stage_path)
             .output()
             .map_err(|e| ConversionError::EngineFailed {
                 engine: "macos-sips",
-                detail: format!("failed to stage orientation-baked PNG for cwebp: {e}"),
+                detail: format!("failed to stage PNG for cwebp: {e}"),
             })?;
         if !sips.status.success() {
-            let _ = std::fs::remove_file(&p);
+            let _ = std::fs::remove_file(&stage_path);
             return Err(ConversionError::EngineFailed {
                 engine: "macos-sips",
                 detail: String::from_utf8_lossy(&sips.stderr).trim().to_string(),
             });
         }
-        Some(p)
+        cwebp_input = stage_path.clone();
+        _stage_guard = Some(TempPathGuard(stage_path));
     } else {
-        None
-    };
-
-    let cwebp_input = staged_png.as_deref().unwrap_or(src);
-    let out = Command::new(find_bin("cwebp"))
-        .arg("-quiet")
-        .arg("-q")
-        .arg(quality)
-        .arg(cwebp_input)
-        .arg("-o")
-        .arg(dst)
-        .output();
-
-    if let Some(ref p) = staged_png {
-        let _ = std::fs::remove_file(p);
+        cwebp_input = src.to_path_buf();
+        _stage_guard = None;
     }
 
-    let out = out.map_err(|e| ConversionError::EngineFailed {
-        engine: "cwebp",
-        detail: format!("failed to launch cwebp (install via `brew install webp`): {e}"),
-    })?;
+    if registry.is_some_and(|r| r.is_cancelled()) {
+        return Err(ConversionError::EngineFailed { engine: "cwebp", detail: "cancelled".into() });
+    }
+
+    let out = Command::new(find_bin("cwebp"))
+        .arg("-quiet")
+        .arg("-q").arg(quality)
+        .arg(safe_path_arg(&cwebp_input))
+        .arg("-o").arg(safe_path_arg(dst))
+        .output()
+        .map_err(|e| ConversionError::EngineFailed {
+            engine: "cwebp",
+            detail: format!("failed to launch cwebp: {e}"),
+        })?;
 
     if !out.status.success() {
         return Err(ConversionError::EngineFailed {
@@ -540,20 +799,15 @@ fn convert_image_to_webp(plan: &ConversionPlan, src: &Path, dst: &Path) -> Resul
     }
 
     let info = Command::new(find_bin("ffprobe"))
-        .arg("-v")
-        .arg("error")
-        .arg(dst)
+        .arg("-v").arg("error")
+        .arg(safe_path_arg(dst))
         .output()
-        .map_err(|e| ConversionError::VerificationFailed {
-            stage: "webp_probe",
-            detail: e.to_string(),
-        })?;
+        .map_err(|e| ConversionError::VerificationFailed { stage: "webp_probe", detail: e.to_string() })?;
     if !info.status.success() {
         return Err(ConversionError::VerificationFailed {
             stage: "webp_probe",
             detail: String::from_utf8_lossy(&info.stderr).trim().to_string(),
         });
     }
-
     Ok(())
 }

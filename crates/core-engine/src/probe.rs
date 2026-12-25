@@ -152,9 +152,13 @@ pub fn probe_file(path: &Path) -> Result<ProbeInfo, ConversionError> {
         });
     }
 
-    // 3. Check text-based subtitle & document formats (strict UTF-8)
-    if let Ok(text) = std::str::from_utf8(&header) {
-        let trimmed = text.trim_start_matches('\u{feff}').trim_start();
+    // 3. Check text-based subtitle & document formats (safely trim partial UTF-8 char at 4096 boundary)
+    let valid_slice = match std::str::from_utf8(&header) {
+        Ok(s) => s,
+        Err(e) => std::str::from_utf8(&header[..e.valid_up_to()]).unwrap_or(""),
+    };
+    if !valid_slice.is_empty() {
+        let trimmed = valid_slice.trim_start_matches('\u{feff}').trim_start();
         if trimmed.starts_with("WEBVTT") {
             return Ok(ProbeInfo {
                 format: Format::Vtt,
@@ -163,7 +167,7 @@ pub fn probe_file(path: &Path) -> Result<ProbeInfo, ConversionError> {
                 mime: "text/vtt".to_string(),
             });
         }
-        if trimmed.contains("-->") && trimmed.contains(',') {
+        if looks_like_srt(trimmed) {
             return Ok(ProbeInfo {
                 format: Format::Srt,
                 size_bytes: meta.len(),
@@ -180,7 +184,11 @@ pub fn probe_file(path: &Path) -> Result<ProbeInfo, ConversionError> {
             });
         }
         let lower = trimmed.to_ascii_lowercase();
-        if lower.starts_with("<!doctype html") || lower.starts_with("<html") {
+        let html_head = lower.trim_start();
+        if html_head.starts_with("<!doctype html")
+            || html_head.starts_with("<html")
+            || (html_head.starts_with("<!--") && html_head.contains("<html"))
+        {
             return Ok(ProbeInfo {
                 format: Format::Html,
                 size_bytes: meta.len(),
@@ -199,6 +207,24 @@ pub fn probe_file(path: &Path) -> Result<ProbeInfo, ConversionError> {
     }
 
     Err(ConversionError::UnknownFormat(path.to_path_buf()))
+}
+
+fn looks_like_srt(text: &str) -> bool {
+    text.lines().any(|line| {
+        let Some((l, r)) = line.split_once("-->") else { return false };
+        let l = l.trim();
+        let r = r.split_whitespace().next().unwrap_or("");
+        is_srt_ts(l) && is_srt_ts(r)
+    })
+}
+
+fn is_srt_ts(s: &str) -> bool {
+    let bytes = s.as_bytes();
+    bytes.len() == 12
+        && bytes[2] == b':'
+        && bytes[5] == b':'
+        && bytes[8] == b','
+        && [0, 1, 3, 4, 6, 7, 9, 10, 11].iter().all(|&i| bytes[i].is_ascii_digit())
 }
 
 fn is_tar_gz(path: &Path) -> bool {

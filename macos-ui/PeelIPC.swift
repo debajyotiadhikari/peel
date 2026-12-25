@@ -37,31 +37,20 @@ final class PeelIPCClient: @unchecked Sendable {
     private var nextID: UInt64 = 1
     private let lock = NSLock()
 
-    static func resolveBinary(name: String) -> URL {
+    static func resolveBinary(name: String) -> URL? {
         let bundled = Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/\(name)")
         if FileManager.default.isExecutableFile(atPath: bundled.path) {
             return bundled
         }
-        let repoRelease = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
-            .appendingPathComponent("target/release/\(name)")
-        if FileManager.default.isExecutableFile(atPath: repoRelease.path) {
-            return repoRelease
+        let installed = URL(fileURLWithPath: "/Applications/Peel.app/Contents/MacOS/\(name)")
+        if FileManager.default.isExecutableFile(atPath: installed.path) {
+            return installed
         }
-        let repoBuild = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
-            .appendingPathComponent("build/\(name)")
-        if FileManager.default.isExecutableFile(atPath: repoBuild.path) {
-            return repoBuild
+        let brew = URL(fileURLWithPath: "/opt/homebrew/bin/\(name)")
+        if FileManager.default.isExecutableFile(atPath: brew.path) {
+            return brew
         }
-        for path in [
-            NSHomeDirectory() + "/Documents/peel/build/Peel.app/Contents/MacOS/\(name)",
-            NSHomeDirectory() + "/Documents/peel/target/release/\(name)",
-            "/opt/homebrew/bin/\(name)",
-        ] {
-            if FileManager.default.isExecutableFile(atPath: path) {
-                return URL(fileURLWithPath: path)
-            }
-        }
-        return URL(fileURLWithPath: "/usr/bin/env")
+        return nil
     }
 
     static func makeEnv() -> [String: String] {
@@ -74,9 +63,17 @@ final class PeelIPCClient: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         if let p = process, p.isRunning { return }
+        guard let binURL = Self.resolveBinary(name: "peel") else {
+            DispatchQueue.main.async {
+                self.onFailed?(0, "spawn", "peel binary not found inside Peel.app or /Applications/Peel.app")
+            }
+            return
+        }
+
+        lineBuffer.removeAll(keepingCapacity: false)
 
         let proc = Process()
-        proc.executableURL = Self.resolveBinary(name: "peel")
+        proc.executableURL = binURL
         proc.arguments = ["serve"]
         proc.environment = Self.makeEnv()
 
@@ -89,14 +86,30 @@ final class PeelIPCClient: @unchecked Sendable {
 
         outPipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
             let chunk = handle.availableData
-            guard !chunk.isEmpty else { return }
+            if chunk.isEmpty {
+                handle.readabilityHandler = nil
+                return
+            }
             self?.consume(data: chunk)
+        }
+
+        // Drain stderr continuously so a noisy FFmpeg/Rust run can never deadlock pipe buffers
+        errPipe.fileHandleForReading.readabilityHandler = { handle in
+            let chunk = handle.availableData
+            if chunk.isEmpty {
+                handle.readabilityHandler = nil
+            }
         }
 
         proc.terminationHandler = { [weak self] _ in
             outPipe.fileHandleForReading.readabilityHandler = nil
-            self?.process = nil
-            self?.stdinHandle = nil
+            errPipe.fileHandleForReading.readabilityHandler = nil
+            guard let self else { return }
+            self.lock.lock()
+            self.process = nil
+            self.stdinHandle = nil
+            self.lineBuffer.removeAll(keepingCapacity: false)
+            self.lock.unlock()
         }
 
         do {
@@ -135,6 +148,13 @@ final class PeelIPCClient: @unchecked Sendable {
 
     func convert(paths: [String], to: String, preset: PeelPreset) -> UInt64 {
         send(["cmd": "convert", "paths": paths, "to": to, "preset": preset.rawValue])
+    }
+
+    func shrink(paths: [String], targetPct: Int, codec: String?, maxHeight: Int?) -> UInt64 {
+        var payload: [String: Any] = ["cmd": "shrink", "paths": paths, "target_pct": targetPct]
+        if let codec { payload["codec"] = codec }
+        if let maxHeight { payload["max_height"] = maxHeight }
+        return send(payload)
     }
 
     func compress(paths: [String], preset: PeelPreset) -> UInt64 {
@@ -234,26 +254,48 @@ final class PeelIPCClient: @unchecked Sendable {
         }
     }
 
-    // Direct native helper calls for PDFKit merge/split & Vision QR read
+    // Direct native helper calls for PDFKit merge/split & Vision QR read (async pipe drain prevents >64KB deadlock)
     static func runNativeHelper(args: [String]) -> (code: Int32, stdout: String, stderr: String) {
+        guard let helperURL = resolveBinary(name: "peel-native") else {
+            return (-1, "", "peel-native helper not found inside Peel.app")
+        }
         let proc = Process()
-        proc.executableURL = resolveBinary(name: "peel-native")
+        proc.executableURL = helperURL
         proc.arguments = args
         proc.environment = makeEnv()
         let outP = Pipe()
         let errP = Pipe()
         proc.standardOutput = outP
         proc.standardError = errP
+
+        let group = DispatchGroup()
+        var outData = Data()
+        var errData = Data()
+
         do {
             try proc.run()
-            proc.waitUntilExit()
         } catch {
             return (-1, "", error.localizedDescription)
         }
+
+        group.enter()
+        DispatchQueue.global(qos: .utility).async {
+            outData = outP.fileHandleForReading.readDataToEndOfFile()
+            group.leave()
+        }
+        group.enter()
+        DispatchQueue.global(qos: .utility).async {
+            errData = errP.fileHandleForReading.readDataToEndOfFile()
+            group.leave()
+        }
+
+        proc.waitUntilExit()
+        group.wait()
+
         return (
             proc.terminationStatus,
-            String(data: outP.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? "",
-            String(data: errP.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+            String(data: outData, encoding: .utf8) ?? "",
+            String(data: errData, encoding: .utf8) ?? ""
         )
     }
 }

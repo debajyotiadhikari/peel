@@ -33,6 +33,7 @@ pub fn convert(plan: &ConversionPlan, src: &Path, dst: &Path) -> Result<(), Conv
         QualityPreset::Max => 0.96,
         QualityPreset::Balanced => 0.88,
         QualityPreset::Compact => 0.68,
+        QualityPreset::Tiny => 0.40,
     };
 
     if let Some(helper) = find_native_helper() {
@@ -139,6 +140,7 @@ fn compress_pdf_native(preset: QualityPreset, src: &Path, dst: &Path) -> Result<
         QualityPreset::Max => "0.85",
         QualityPreset::Balanced => "0.65",
         QualityPreset::Compact => "0.45",
+        QualityPreset::Tiny => "0.28",
     };
     let helper = find_native_helper().ok_or_else(|| ConversionError::EngineFailed {
         engine: "peel-native",

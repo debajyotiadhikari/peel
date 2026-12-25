@@ -31,7 +31,7 @@ final class PeelSettings: Codable {
 
     // User-customizable primary ring pinned formats per family
     var pinnedImages: [String] = ["jpg", "png", "webp", "heic", "tiff", "pdf"]
-    var pinnedVideos: [String] = ["mp4", "mov", "mkv", "webm", "gif", "mp3"]
+    var pinnedVideos: [String] = ["h265", "webm", "av1", "mov", "mkv", "mp4"]
     var pinnedAudios: [String] = ["mp3", "m4a", "wav", "flac", "opus", "aac"]
     var pinnedDocuments: [String] = ["pdf", "docx", "rtf", "txt", "html", "odt"]
 
@@ -94,6 +94,12 @@ final class PeelSettings: Codable {
               let decoded = try? JSONDecoder().decode(PeelSettings.self, from: data)
         else {
             return PeelSettings()
+        }
+        if !decoded.pinnedVideos.contains("h265") {
+            decoded.pinnedVideos.insert("h265", at: 0)
+        }
+        if !decoded.pinnedVideos.contains("webm") {
+            decoded.pinnedVideos.insert("webm", at: min(1, decoded.pinnedVideos.count))
         }
         return decoded
     }
@@ -238,8 +244,15 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate {
 
         v.addSubview(makeLabel("Default Quality:", x: 40, y: 240))
         let prePop = NSPopUpButton(frame: NSRect(x: 222, y: 237, width: 190, height: 26))
-        prePop.addItems(withTitles: ["Max Quality", "Balanced (Default)", "Compact / Smaller"])
-        prePop.selectItem(at: settings.defaultPreset == "max" ? 0 : (settings.defaultPreset == "compact" ? 2 : 1))
+        prePop.addItems(withTitles: ["High Quality", "Balanced (Default)", "Small", "Tiny"])
+        let idx: Int
+        switch settings.defaultPreset {
+        case "max": idx = 0
+        case "compact": idx = 2
+        case "tiny": idx = 3
+        default: idx = 1
+        }
+        prePop.selectItem(at: idx)
         prePop.target = self
         prePop.action = #selector(changePreset(_:))
         v.addSubview(prePop)
@@ -372,7 +385,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate {
         iconView.image = NSApp.applicationIconImage
         v.addSubview(iconView)
 
-        v.addSubview(makeLabel("Peel  v1.0.0", x: 100, y: 226, w: 340, align: .center, bold: true))
+        v.addSubview(makeLabel("Peel  v1.1.0", x: 100, y: 226, w: 340, align: .center, bold: true))
         v.addSubview(makeLabel("100% local, zero-trust file converter for macOS (MIT License)", x: 60, y: 202, w: 420, align: .center, muted: true))
 
         let ghBtn = NSButton(title: "Open GitHub Repository", target: self, action: #selector(openGitHub))
@@ -412,7 +425,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate {
         settings.save()
     }
     @objc private func changePreset(_ s: NSPopUpButton) {
-        settings.defaultPreset = s.indexOfSelectedItem == 0 ? "max" : (s.indexOfSelectedItem == 2 ? "compact" : "balanced")
+        settings.defaultPreset = ["max", "balanced", "compact", "tiny"][min(3, max(0, s.indexOfSelectedItem))]
         settings.save()
     }
     @objc private func toggleLogin(_ s: NSButton) { settings.launchAtLogin = (s.state == .on); settings.save() }

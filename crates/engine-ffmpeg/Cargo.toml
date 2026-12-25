@@ -8,3 +8,4 @@ license.workspace = true
 core-engine = { path = "../core-engine" }
 serde.workspace = true
 serde_json.workspace = true
+uuid.workspace = true

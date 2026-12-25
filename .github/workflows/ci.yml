@@ -1,4 +1,4 @@
-name: CI (macOS Apple Silicon)
+name: CI
 
 on:
   push:
@@ -6,9 +6,26 @@ on:
   pull_request:
     branches: [ main ]
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check shell script syntax
+        run: |
+          bash -n install.sh
+          bash -n scripts/build_app.sh
+          bash -n scripts/build_dmg.sh
+          bash -n scripts/generate_corpus.sh
+
   test:
     runs-on: macos-15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
 
@@ -18,21 +35,24 @@ jobs:
       - name: Install media tools
         run: brew install ffmpeg webp exiftool
 
-      - name: Build workspace
-        run: cargo build --workspace --release
-
-      - name: Run unit tests
+      - name: Build & run unit tests
         run: cargo test --workspace
 
-      - name: Check environment with doctor
-        run: ./target/release/peel doctor
+      - name: Build release binaries
+        run: cargo build --workspace --release
 
-      - name: Generate edge-case corpus and smoke-test conversions
+      - name: Smoke-test codecs, bare relative paths, and corrupt rejection
         run: |
           chmod +x scripts/generate_corpus.sh
           ./scripts/generate_corpus.sh tests/corpus/generated
-          ./target/release/peel convert tests/corpus/generated/odd_silent.mp4 --to mov
+          ./target/release/peel doctor --json
+          ./target/release/peel convert tests/corpus/generated/av_sample.mp4 --to h265
+          ./target/release/peel convert tests/corpus/generated/av_sample.mp4 --to webm
+          ./target/release/peel convert tests/corpus/generated/av_sample.mp4 --to av1
+          ./target/release/peel convert tests/corpus/generated/av_sample.mp4 --to ogg
+          ./target/release/peel convert tests/corpus/generated/av_sample.mp4 --to alac
+          ./target/release/peel convert tests/corpus/generated/alpha.png --to webp
           ./target/release/peel convert tests/corpus/generated/sample.srt --to vtt
-          ./target/release/peel convert tests/corpus/generated/sample.vtt --to srt
           ./target/release/peel convert tests/corpus/generated/sample.zip --to targz
-          ./target/release/peel convert tests/corpus/generated/alpha.png --to jpg
+          (cd tests/corpus/generated && ../../../target/release/peel compress alpha.png --preset compact)
+          if ./target/release/peel convert tests/corpus/generated/corrupt.mp4 --to mov; then exit 1; fi

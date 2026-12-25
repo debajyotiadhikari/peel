@@ -56,7 +56,8 @@ struct WheelItem: Identifiable, Equatable {
 enum WheelActionKind: Equatable {
     case convert(format: String)
     case group
-    case compress
+    case shrinkSheet
+    case compress(preset: PeelPreset)
     case stripMetadata
     case mergePDF
     case splitPDF
@@ -93,12 +94,14 @@ enum PeelPreset: String, CaseIterable {
     case max = "max"
     case balanced = "balanced"
     case compact = "compact"
+    case tiny = "tiny"
 
     var label: String {
         switch self {
-        case .max:      return "MAX"
+        case .max:      return "HIGH"
         case .balanced: return "BALANCED"
-        case .compact:  return "COMPACT"
+        case .compact:  return "SMALL"
+        case .tiny:     return "TINY"
         }
     }
 
@@ -106,7 +109,8 @@ enum PeelPreset: String, CaseIterable {
         switch self {
         case .max:      return .balanced
         case .balanced: return .compact
-        case .compact:  return .max
+        case .compact:  return .tiny
+        case .tiny:     return .max
         }
     }
 }
@@ -117,9 +121,9 @@ enum PeelTheme {
 
     static func family(for format: String) -> PeelFamily {
         switch format.lowercased() {
-        case "jpg", "jpeg", "png", "heic", "webp", "tiff", "bmp", "gif":             return .image
-        case "mp4", "mov", "mkv", "avi", "wmv", "webm", "m4v", "flv", "ts", "3gp":  return .video
-        case "mp3", "m4a", "wav", "flac", "ogg", "opus", "aiff", "aac", "wma":      return .audio
+        case "jpg", "jpeg", "png", "heic", "webp", "tiff", "bmp", "gif":                                 return .image
+        case "mp4", "h265", "av1", "prores", "mov", "mkv", "avi", "wmv", "webm", "m4v", "flv", "ts", "3gp": return .video
+        case "mp3", "m4a", "alac", "wav", "flac", "ogg", "opus", "aiff", "aac", "wma":                  return .audio
         case "pdf", "docx", "rtf", "txt", "html", "odt":                            return .document
         case "srt", "vtt":                                                           return .subtitle
         case "zip", "tar", "tar.gz", "targz":                                       return .archive
@@ -137,6 +141,9 @@ enum PeelTheme {
         case "bmp":    return "raw bitmap"
         case "gif":    return "animated loop"
         case "mp4":    return "h.264 • universal"
+        case "h265":   return "hevc • ~50% smaller"
+        case "av1":    return "av1 • smallest modern"
+        case "prores": return "prores 422 • editing"
         case "mov":    return "quicktime"
         case "mkv":    return "flexible container"
         case "avi":    return "legacy video"
@@ -148,6 +155,7 @@ enum PeelTheme {
         case "3gp":    return "mobile video"
         case "mp3":    return "universal audio"
         case "m4a":    return "aac • apple"
+        case "alac":   return "apple lossless"
         case "wav":    return "uncompressed"
         case "flac":   return "lossless audio"
         case "ogg":    return "vorbis audio"
@@ -170,10 +178,22 @@ enum PeelTheme {
         }
     }
 
+    static func buildShrinkGroupItem(label: String = "SHRINK…", family: PeelFamily = .subtitle) -> WheelItem {
+        WheelItem(
+            id: "tool:shrinksheet",
+            label: label,
+            subtitle: "choose % & quality",
+            symbol: "slider.horizontal.3",
+            family: family,
+            children: [],
+            actionKind: .shrinkSheet
+        )
+    }
+
     static func canCompress(sourceFormats: [String]) -> Bool {
         let compressible: Set<String> = [
             "jpg", "jpeg", "png", "heic", "webp", "tiff", "pdf",
-            "mp4", "mov", "mkv", "webm", "avi", "wmv", "m4v", "flv", "ts", "3gp",
+            "mp4", "h265", "av1", "mov", "mkv", "webm", "avi", "wmv", "m4v", "flv", "ts", "3gp",
             "mp3", "m4a", "ogg", "opus", "aac", "wma",
         ]
         return !sourceFormats.isEmpty && sourceFormats.allSatisfy { compressible.contains($0.lowercased()) }
@@ -196,13 +216,10 @@ enum PeelTheme {
             )
         }
 
-        // Special smart wheel for PDF files (compress, merge/split, strip metadata, zip)
+        // Special smart wheel for PDF files (compress with quality fan-out, merge/split, strip metadata, zip)
         if !sourceFormats.isEmpty && sourceFormats.allSatisfy({ $0.lowercased() == "pdf" }) {
             var pdfItems: [WheelItem] = [
-                WheelItem(
-                    id: "tool:compress", label: "COMPRESS", subtitle: "smaller PDF",
-                    symbol: "arrow.down.right.and.arrow.up.left", family: .document, children: [], actionKind: .compress
-                ),
+                buildShrinkGroupItem(label: "COMPRESS ▸", family: .document),
                 WheelItem(
                     id: "tool:strip", label: "CLEAN", subtitle: "strip metadata",
                     symbol: "eye.slash.fill", family: .tool, children: [], actionKind: .stripMetadata
@@ -226,18 +243,10 @@ enum PeelTheme {
             return pdfItems
         }
 
-        // Build primary shrink wedge when source is compressible (image/video/audio)
+        // Build primary SHRINK ▸ quality fan-out wedge when source is compressible (image/video/audio)
         var head: [WheelItem] = []
         if canCompress(sourceFormats: sourceFormats) {
-            head.append(WheelItem(
-                id: "tool:compress",
-                label: "SHRINK",
-                subtitle: "compress copy",
-                symbol: "arrow.down.right.and.arrow.up.left",
-                family: .subtitle,
-                children: [],
-                actionKind: .compress
-            ))
+            head.append(buildShrinkGroupItem())
         }
 
         if formats.count + head.count <= 8 {
@@ -259,17 +268,39 @@ enum PeelTheme {
         if overflow.isEmpty {
             return head + topDirect
         }
-        let moreChildren = overflow.map(makeItem)
-        let moreItem = WheelItem(
-            id: "group:more",
-            label: "MORE ▸",
-            subtitle: "\(moreChildren.count) more",
-            symbol: "ellipsis.circle.fill",
-            family: .tool,
-            children: moreChildren,
-            actionKind: .group
-        )
-        return head + topDirect + [moreItem]
+        // Keep every fan-out arc <= 8 items so wedges stay wide & legible (never 27px collisions!)
+        var videoOverflow: [WheelItem] = []
+        var audioOverflow: [WheelItem] = []
+        var otherOverflow: [WheelItem] = []
+        for fmt in overflow {
+            let item = makeItem(fmt)
+            switch item.family {
+            case .video: videoOverflow.append(item)
+            case .audio: audioOverflow.append(item)
+            default:     otherOverflow.append(item)
+            }
+        }
+
+        var groups: [WheelItem] = []
+        if !videoOverflow.isEmpty {
+            groups.append(WheelItem(
+                id: "group:video", label: "VIDEO ▸", subtitle: "\(videoOverflow.count) formats",
+                symbol: "film.fill", family: .video, children: Array(videoOverflow.prefix(8)), actionKind: .group
+            ))
+        }
+        if !audioOverflow.isEmpty {
+            groups.append(WheelItem(
+                id: "group:audio", label: "AUDIO ▸", subtitle: "\(audioOverflow.count) formats",
+                symbol: "waveform", family: .audio, children: Array(audioOverflow.prefix(8)), actionKind: .group
+            ))
+        }
+        if !otherOverflow.isEmpty {
+            groups.append(WheelItem(
+                id: "group:other", label: "MORE ▸", subtitle: "\(otherOverflow.count) formats",
+                symbol: "ellipsis.circle.fill", family: .tool, children: Array(otherOverflow.prefix(8)), actionKind: .group
+            ))
+        }
+        return head + topDirect + groups
     }
 
     static func buildToolsItems(urls: [URL], sourceFormats: [String]) -> [WheelItem] {
@@ -279,10 +310,7 @@ enum PeelTheme {
         let canCompress = Self.canCompress(sourceFormats: sourceFormats)
 
         if canCompress && !sourceFormats.isEmpty {
-            items.append(WheelItem(
-                id: "tool:compress", label: "SHRINK", subtitle: "smart compress",
-                symbol: "arrow.down.right.and.arrow.up.left", family: .image, children: [], actionKind: .compress
-            ))
+            items.append(buildShrinkGroupItem())
         }
         if !sourceFormats.isEmpty {
             items.append(WheelItem(

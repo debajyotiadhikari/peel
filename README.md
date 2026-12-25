@@ -2,7 +2,7 @@
   <img src="docs/assets/icon.png" width="112" height="112" alt="Peel App Icon" />
   <h1>Peel</h1>
   <p><strong>Fast, private, zero-click radial file converter for macOS — powered by Rust.</strong></p>
-  <p>37 verified formats · 300+ conversion pairs · 100% offline · 0% idle CPU</p>
+  <p>41 verified formats & codecs · 300+ conversion pairs · Target-% Shrink · 100% offline · 0% idle CPU</p>
 
   <p>
     <a href="https://github.com/debajyotiadhikari/peel/releases/latest"><img src="https://img.shields.io/github/v/release/debajyotiadhikari/peel?style=flat-square&color=FF9F0A&label=release" alt="Latest Release" /></a>
@@ -24,7 +24,7 @@ curl -fsSL https://raw.githubusercontent.com/debajyotiadhikari/peel/main/install
 Checks Homebrew deps (`ffmpeg`, `webp`, `exiftool`), downloads the latest release `.zip`, **verifies `SHA256SUMS.txt`**, installs `/Applications/Peel.app`, links `/opt/homebrew/bin/peel`, and launches silently into your menu bar.
 
 ### Download `.dmg` or `.zip`
-- Grab **`Peel-1.0.0-arm64.dmg`** (drag to `Applications`), **`Peel-1.0.0-arm64.zip`**, or the standalone CLI from **[GitHub Releases](https://github.com/debajyotiadhikari/peel/releases/latest)**.
+- Grab **`Peel-1.1.0-arm64.dmg`** (drag to `Applications`), **`Peel-1.1.0-arm64.zip`**, or the standalone CLI from **[GitHub Releases](https://github.com/debajyotiadhikari/peel/releases/latest)**.
 - *Gatekeeper note:* Peel is currently ad-hoc signed (no paid Apple Developer ID notarization yet). If macOS warns on a browser download, open **System Settings → Privacy & Security → Open Anyway**, or use the one-line installer above.
 
 ### Build from Source
@@ -72,19 +72,19 @@ Peel launches **silently in your menu bar** (`~0.0%` idle CPU, zero startup popu
 
 ---
 
-## 37 Verified Formats (300+ Conversion Pairs)
+## 41 Verified Formats & Codecs (300+ Conversion Pairs)
 
 <details>
 <summary><strong>Click to expand full format table</strong></summary>
 
-| Family | Formats | Engine |
+| Family | Formats & Codecs | Engine |
 |---|---|---|
 | **Images (7)** | `JPG`, `PNG`, `HEIC`, `WebP`, `TIFF`, `BMP`, `GIF` (+ `→ PDF`) | `peel-native` (CoreGraphics/ImageIO) + `cwebp` |
-| **Video (10)** | `MP4`, `MOV`, `MKV`, `AVI`, `WMV`, `WebM`, `M4V`, `FLV`, `TS`, `3GP` (+ `→ GIF` / audio) | FFmpeg + FFprobe (`-nostdin`, `killpg`, HDR BT.709) |
-| **Audio (9)** | `MP3`, `M4A`, `WAV`, `FLAC`, `OGG`, `Opus`, `AIFF`, `AAC`, `WMA` | FFmpeg + FFprobe |
-| **Documents (6)** | `PDF` (image → PDF, merge, split, verify), `DOCX`, `RTF`, `TXT`, `HTML`, `ODT` | PDFKit + built-in macOS `textutil` |
+| **Video (13)** | `MP4`, `H.265 (HEVC)`, `AV1`, `WebM (VP9)`, `ProRes 422`, `MOV`, `MKV`, `AVI`, `WMV`, `M4V`, `FLV`, `TS`, `3GP` (+ `→ GIF` / audio) | FFmpeg + FFprobe (`-nostdin`, `killpg`, 2-pass target-% shrink, HDR BT.709) |
+| **Audio (10)** | `MP3`, `M4A`, `ALAC`, `WAV`, `FLAC`, `OGG`, `Opus`, `AIFF`, `AAC`, `WMA` | FFmpeg + FFprobe |
+| **Documents (6)** | `PDF` (image → PDF, compress, merge, split, verify), `DOCX`, `RTF`, `TXT`, `HTML`, `ODT` | PDFKit + built-in macOS `textutil` |
 | **Subtitles (2)** | `SRT`, `VTT` (strict timestamp token parser) | Pure Rust |
-| **Archives (3)** | `ZIP`, `TAR`, `TAR.GZ` (streaming, path-traversal safe) | Pure Rust |
+| **Archives (3)** | `ZIP`, `TAR`, `TAR.GZ` (streaming, ZIP64, path-traversal safe) | Pure Rust |
 
 </details>
 
@@ -106,6 +106,7 @@ Customize which **favorite formats** sit on your primary ring anytime via **Peel
 ```bash
 peel convert photo.heic --to webp --preset balanced
 peel compress clip.mp4 --preset compact
+peel compress clip.mp4 --target-pct 50 --codec h265 --max-height 1080
 peel strip-metadata photo.jpg
 peel archive ./file1 ./file2 --to targz
 peel doctor

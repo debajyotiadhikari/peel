@@ -44,11 +44,19 @@ pub fn create_archive(inputs: &[PathBuf], dst: &Path, target: Format) -> Result<
             let out_file = File::create(dst)?;
             let gz = GzEncoder::new(out_file, Compression::default());
             let mut tar = Builder::new(gz);
+            tar.follow_symlinks(false);
             for input in inputs {
+                let meta = std::fs::symlink_metadata(input)?;
+                if meta.file_type().is_symlink() {
+                    return Err(ConversionError::UnsafeArchivePath(format!(
+                        "refusing symlink: {}",
+                        input.display()
+                    )));
+                }
                 let name = input
                     .file_name()
                     .ok_or_else(|| ConversionError::UnsafeArchivePath(input.display().to_string()))?;
-                if input.is_dir() {
+                if meta.is_dir() {
                     tar.append_dir_all(name, input)?;
                 } else {
                     tar.append_path_with_name(input, name)?;
@@ -96,7 +104,8 @@ fn add_path_to_zip(
             add_path_to_zip(zip, &entry.path(), Some(&rel), options)?;
         }
     } else {
-        zip.start_file(rel.to_string_lossy(), options)
+        let opts = options.large_file(meta.len() > u32::MAX as u64);
+        zip.start_file(rel.to_string_lossy(), opts)
             .map_err(|e| ConversionError::EngineFailed {
                 engine: "pure-zip",
                 detail: e.to_string(),
@@ -109,13 +118,30 @@ fn add_path_to_zip(
 
 // MARK: - Strict Subtitle Conversion (Timestamp-Token Only)
 
+fn split_subtitle_blocks(normalized: &str) -> Vec<Vec<&str>> {
+    let mut blocks = Vec::new();
+    let mut cur = Vec::new();
+    for line in normalized.lines() {
+        if line.trim().is_empty() {
+            if !cur.is_empty() {
+                blocks.push(std::mem::take(&mut cur));
+            }
+        } else {
+            cur.push(line);
+        }
+    }
+    if !cur.is_empty() {
+        blocks.push(cur);
+    }
+    blocks
+}
+
 fn srt_to_vtt(src: &Path, dst: &Path) -> Result<(), ConversionError> {
     let raw = std::fs::read_to_string(src)?;
     let normalized = raw.trim_start_matches('\u{feff}').replace("\r\n", "\n");
     let mut out = String::from("WEBVTT\n\n");
 
-    for block in normalized.split("\n\n") {
-        let lines: Vec<&str> = block.lines().collect();
+    for lines in split_subtitle_blocks(&normalized) {
         let Some(idx) = lines.iter().position(|l| l.contains("-->")) else {
             continue;
         };
@@ -144,17 +170,14 @@ fn vtt_to_srt(src: &Path, dst: &Path) -> Result<(), ConversionError> {
     let mut out = String::new();
     let mut cue_num = 1usize;
 
-    for block in normalized.split("\n\n") {
-        let trimmed = block.trim();
-        if trimmed.is_empty()
-            || trimmed.starts_with("WEBVTT")
-            || trimmed.starts_with("NOTE")
-            || trimmed.starts_with("STYLE")
-            || trimmed.starts_with("REGION")
-        {
+    for lines in split_subtitle_blocks(&normalized) {
+        let first = lines.first().map(|s| s.trim()).unwrap_or("");
+        if first.starts_with("WEBVTT") || first.starts_with("STYLE") || first.starts_with("REGION") {
             continue;
         }
-        let lines: Vec<&str> = block.lines().collect();
+        if first.starts_with("NOTE") && !lines.iter().any(|l| l.contains("-->")) {
+            continue;
+        }
         let Some(idx) = lines.iter().position(|l| l.contains("-->")) else {
             continue;
         };
@@ -305,7 +328,9 @@ fn tar_to_zip(src: &Path, dst: &Path, gzip: bool) -> Result<(), ConversionError>
         if entry_type.is_dir() {
             continue;
         }
-        zip.start_file(safe_path.to_string_lossy(), options)
+        let entry_size = entry.header().size().unwrap_or(0);
+        let opts = options.large_file(entry_size > u32::MAX as u64);
+        zip.start_file(safe_path.to_string_lossy(), opts)
             .map_err(|e| ConversionError::EngineFailed {
                 engine: "pure-tar",
                 detail: e.to_string(),

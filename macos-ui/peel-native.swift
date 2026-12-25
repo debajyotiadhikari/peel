@@ -35,42 +35,6 @@ func multiArgValues(_ flag: String, in args: [String]) -> [String] {
     return values
 }
 
-func matchesSwapWH(_ o: UInt32) -> Bool {
-    o == 5 || o == 6 || o == 7 || o == 8
-}
-
-func applyOrientationTransform(ctx: CGContext, orientation: UInt32, outW: Int, outH: Int) {
-    let w = CGFloat(outW)
-    let h = CGFloat(outH)
-    switch orientation {
-    case 2: // flip horizontal
-        ctx.translateBy(x: w, y: 0)
-        ctx.scaleBy(x: -1, y: 1)
-    case 3: // rotate 180
-        ctx.translateBy(x: w, y: h)
-        ctx.rotate(by: .pi)
-    case 4: // flip vertical
-        ctx.translateBy(x: 0, y: h)
-        ctx.scaleBy(x: 1, y: -1)
-    case 5: // transpose
-        ctx.translateBy(x: w, y: 0)
-        ctx.rotate(by: .pi / 2)
-        ctx.scaleBy(x: 1, y: -1)
-    case 6: // rotate 90 CW (iPhone portrait!)
-        ctx.translateBy(x: 0, y: h)
-        ctx.rotate(by: -.pi / 2)
-    case 7: // transverse
-        ctx.translateBy(x: 0, y: h)
-        ctx.rotate(by: -.pi / 2)
-        ctx.scaleBy(x: 1, y: -1)
-    case 8: // rotate 90 CCW
-        ctx.translateBy(x: w, y: 0)
-        ctx.rotate(by: .pi / 2)
-    default:
-        break
-    }
-}
-
 func utType(for format: String) -> UTType? {
     switch format.lowercased() {
     case "jpg", "jpeg": return .jpeg
@@ -97,21 +61,38 @@ func convertImage(args: [String]) throws {
     let inURL = URL(fileURLWithPath: inputPath)
     let outURL = URL(fileURLWithPath: outputPath)
 
-    // Decode directly via ImageIO (no GPU/Metal dependency; works headless & in sandboxes)
-    guard let src = CGImageSourceCreateWithURL(inURL as CFURL, nil),
-          let rawCG = CGImageSourceCreateImageAtIndex(src, 0, nil),
-          rawCG.width > 0 && rawCG.height > 0
-    else {
-        throw HelperError.message("Unable to decode input image: \(inputPath)")
+    // Decode directly via ImageIO thumbnail transform (handles ALL 8 EXIF orientations natively, no manual matrix bugs!)
+    guard let src = CGImageSourceCreateWithURL(inURL as CFURL, nil) else {
+        throw HelperError.message("Unable to open input image: \(inputPath)")
+    }
+    let propsMap = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any]
+    let rawW = (propsMap?[kCGImagePropertyPixelWidth] as? Int) ?? 0
+    let rawH = (propsMap?[kCGImagePropertyPixelHeight] as? Int) ?? 0
+    let maxDim = max(rawW, rawH)
+
+    let orientedCG: CGImage
+    if maxDim > 0 {
+        let opts: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxDim,
+        ]
+        guard let img = CGImageSourceCreateThumbnailAtIndex(src, 0, opts as CFDictionary),
+              img.width > 0 && img.height > 0
+        else {
+            throw HelperError.message("Unable to decode oriented image: \(inputPath)")
+        }
+        orientedCG = img
+    } else {
+        guard let img = CGImageSourceCreateImageAtIndex(src, 0, nil), img.width > 0 && img.height > 0 else {
+            throw HelperError.message("Unable to decode input image: \(inputPath)")
+        }
+        orientedCG = img
     }
 
-    let propsMap = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any]
-    let orientation = (propsMap?[kCGImagePropertyOrientation] as? UInt32) ?? 1
-
     let srgb = CGColorSpace(name: CGColorSpace.sRGB)!
-    let swapsWH = matchesSwapWH(orientation)
-    let outW = swapsWH ? rawCG.height : rawCG.width
-    let outH = swapsWH ? rawCG.width : rawCG.height
+    let outW = orientedCG.width
+    let outH = orientedCG.height
     let alphaInfo: CGImageAlphaInfo = flattenWhite ? .noneSkipLast : .premultipliedLast
 
     guard let ctx = CGContext(
@@ -131,9 +112,7 @@ func convertImage(args: [String]) throws {
         ctx.fill(CGRect(x: 0, y: 0, width: outW, height: outH))
     }
 
-    // Apply EXIF orientation bake so portrait photos are upright in every output format
-    applyOrientationTransform(ctx: ctx, orientation: orientation, outW: outW, outH: outH)
-    ctx.draw(rawCG, in: CGRect(x: 0, y: 0, width: rawCG.width, height: rawCG.height))
+    ctx.draw(orientedCG, in: CGRect(x: 0, y: 0, width: outW, height: outH))
 
     guard let finalCG = ctx.makeImage() else {
         throw HelperError.message("Failed to finalize sRGB CGImage")
@@ -214,7 +193,8 @@ func compressPDF(args: [String]) throws {
         throw HelperError.message("Unable to open unlocked PDF for compression: \(inputPath)")
     }
 
-    let dpiScale: CGFloat = quality >= 0.8 ? 1.5 : (quality >= 0.6 ? 1.25 : 1.0)
+    let targetDPI: CGFloat = quality >= 0.8 ? 150.0 : (quality >= 0.6 ? 120.0 : (quality >= 0.4 ? 96.0 : 72.0))
+    let maxSidePx: CGFloat = 2400.0
     let srgb = CGColorSpace(name: CGColorSpace.sRGB)!
     guard let consumer = CGDataConsumer(url: outURL as CFURL),
           let pdfCtx = CGContext(consumer: consumer, mediaBox: nil, nil)
@@ -224,9 +204,15 @@ func compressPDF(args: [String]) throws {
 
     for i in 0..<doc.pageCount {
         guard let page = doc.page(at: i) else { continue }
-        var pageBox = page.bounds(for: .mediaBox)
-        let pxW = max(1, Int((pageBox.width * dpiScale).rounded()))
-        let pxH = max(1, Int((pageBox.height * dpiScale).rounded()))
+        let crop = page.bounds(for: .cropBox)
+        let rot = page.rotation % 360
+        let isRotated90 = (rot == 90 || rot == 270)
+        let outPtW = isRotated90 ? crop.height : crop.width
+        let outPtH = isRotated90 ? crop.width : crop.height
+        let rawScale = targetDPI / 72.0
+        let clampScale = min(rawScale, maxSidePx / max(1, max(outPtW, outPtH)))
+        let pxW = max(1, Int((outPtW * clampScale).rounded()))
+        let pxH = max(1, Int((outPtH * clampScale).rounded()))
 
         guard let bmp = CGContext(
             data: nil, width: pxW, height: pxH, bitsPerComponent: 8, bytesPerRow: 0,
@@ -236,8 +222,9 @@ func compressPDF(args: [String]) throws {
         }
         bmp.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
         bmp.fill(CGRect(x: 0, y: 0, width: pxW, height: pxH))
-        bmp.scaleBy(x: dpiScale, y: dpiScale)
-        page.draw(with: .mediaBox, to: bmp)
+        bmp.scaleBy(x: clampScale, y: clampScale)
+        bmp.concatenate(page.transform(for: .cropBox))
+        page.draw(with: .cropBox, to: bmp)
 
         guard let cgPage = bmp.makeImage() else { continue }
         let jpegData = NSMutableData()
@@ -250,6 +237,7 @@ func compressPDF(args: [String]) throws {
               let jpegCG = CGImage(jpegDataProviderSource: jpProvider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
         else { continue }
 
+        var pageBox = CGRect(x: 0, y: 0, width: outPtW, height: outPtH)
         pdfCtx.beginPage(mediaBox: &pageBox)
         pdfCtx.draw(jpegCG, in: pageBox)
         pdfCtx.endPage()
@@ -290,7 +278,8 @@ func mergePDFs(args: [String]) throws {
     else {
         throw HelperError.message("Merged PDF failed verification")
     }
-    print("{\"output\":\"\(outputPath)\",\"pages\":\(check.pageCount)}")
+    let data = try JSONSerialization.data(withJSONObject: ["output": outputPath, "pages": check.pageCount])
+    print(String(data: data, encoding: .utf8) ?? "{}")
 }
 
 func splitPDF(args: [String]) throws {

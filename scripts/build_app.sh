@@ -29,7 +29,7 @@ swiftc -O \
   "$ROOT/macos-ui/peel-native.swift" \
   -o "$BUILD/peel-native"
 
-echo "==> 4/5 Compiling Peel.app v1.0.0 (Native macOS UI + Settings + Triggers)..."
+echo "==> 4/5 Compiling Peel.app v1.1.0 (Native macOS UI + Settings + Triggers)..."
 rm -rf "$APP_DIR"
 mkdir -p "$MACOS" "$RESOURCES"
 cp "$ROOT/target/release/peel" "$MACOS/peel"
@@ -46,6 +46,7 @@ swiftc -O \
   -framework UniformTypeIdentifiers \
   "$ROOT/macos-ui/PeelTheme.swift" \
   "$ROOT/macos-ui/PeelIPC.swift" \
+  "$ROOT/macos-ui/PeelShrinkSheet.swift" \
   "$ROOT/macos-ui/PeelSettings.swift" \
   "$ROOT/macos-ui/PeelWheelView.swift" \
   "$ROOT/macos-ui/PeelApp.swift" \
@@ -70,9 +71,9 @@ cat > "$CONTENTS/Info.plist" <<'EOF'
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.0.0</string>
+    <string>1.1.0</string>
     <key>CFBundleVersion</key>
-    <string>100</string>
+    <string>110</string>
     <key>LSMinimumSystemVersion</key>
     <string>13.0</string>
     <key>LSUIElement</key>
@@ -148,7 +149,8 @@ cat > "$CONTENTS/Info.plist" <<'EOF'
 </plist>
 EOF
 
-codesign --force --deep --sign - "$APP_DIR" >/dev/null 2>&1 || true
+codesign --force --deep --sign - "$APP_DIR"
+codesign --verify --deep --strict "$APP_DIR"
 
 echo "==> Built: $APP_DIR"
 ls -lh "$MACOS" "$RESOURCES"

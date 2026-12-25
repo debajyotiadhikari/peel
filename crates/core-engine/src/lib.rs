@@ -29,8 +29,11 @@ pub enum Format {
     Tiff,
     Bmp,
     Gif,
-    // Video (10)
+    // Video (13)
     Mp4,
+    H265,
+    Av1,
+    Prores,
     Mov,
     Mkv,
     Avi,
@@ -40,9 +43,10 @@ pub enum Format {
     Flv,
     Ts,
     ThreeGp,
-    // Audio (9)
+    // Audio (10)
     Mp3,
     M4a,
+    Alac,
     Wav,
     Flac,
     Ogg,
@@ -70,9 +74,9 @@ impl Format {
     pub fn family(self) -> Family {
         match self {
             Format::Jpg | Format::Png | Format::Heic | Format::Webp | Format::Tiff | Format::Bmp | Format::Gif => Family::Image,
-            Format::Mp4 | Format::Mov | Format::Mkv | Format::Avi | Format::Wmv | Format::Webm
+            Format::Mp4 | Format::H265 | Format::Av1 | Format::Prores | Format::Mov | Format::Mkv | Format::Avi | Format::Wmv | Format::Webm
             | Format::M4v | Format::Flv | Format::Ts | Format::ThreeGp => Family::Video,
-            Format::Mp3 | Format::M4a | Format::Wav | Format::Flac | Format::Ogg | Format::Opus
+            Format::Mp3 | Format::M4a | Format::Alac | Format::Wav | Format::Flac | Format::Ogg | Format::Opus
             | Format::Aiff | Format::Aac | Format::Wma => Family::Audio,
             Format::Pdf | Format::Docx | Format::Rtf | Format::Txt | Format::Html | Format::Odt => Family::Document,
             Format::Srt | Format::Vtt => Family::Subtitle,
@@ -90,6 +94,9 @@ impl Format {
             Format::Bmp => "bmp",
             Format::Gif => "gif",
             Format::Mp4 => "mp4",
+            Format::H265 => "h265",
+            Format::Av1 => "av1",
+            Format::Prores => "prores",
             Format::Mov => "mov",
             Format::Mkv => "mkv",
             Format::Avi => "avi",
@@ -101,6 +108,7 @@ impl Format {
             Format::ThreeGp => "3gp",
             Format::Mp3 => "mp3",
             Format::M4a => "m4a",
+            Format::Alac => "alac",
             Format::Wav => "wav",
             Format::Flac => "flac",
             Format::Ogg => "ogg",
@@ -132,6 +140,9 @@ impl Format {
             "bmp" => Some(Format::Bmp),
             "gif" => Some(Format::Gif),
             "mp4" => Some(Format::Mp4),
+            "h265" | "hevc" => Some(Format::H265),
+            "av1" => Some(Format::Av1),
+            "prores" => Some(Format::Prores),
             "mov" => Some(Format::Mov),
             "mkv" => Some(Format::Mkv),
             "avi" => Some(Format::Avi),
@@ -143,6 +154,7 @@ impl Format {
             "3gp" => Some(Format::ThreeGp),
             "mp3" => Some(Format::Mp3),
             "m4a" => Some(Format::M4a),
+            "alac" => Some(Format::Alac),
             "wav" => Some(Format::Wav),
             "flac" => Some(Format::Flac),
             "ogg" => Some(Format::Ogg),

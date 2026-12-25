@@ -49,6 +49,18 @@ enum Commands {
         #[arg(long, default_value = "compact")]
         preset: String,
 
+        /// Optional target percentage of original file size (10-95)
+        #[arg(long)]
+        target_pct: Option<u32>,
+
+        /// Optional codec override for video target-size shrink (h264, h265, webm)
+        #[arg(long)]
+        codec: Option<String>,
+
+        /// Optional maximum video height (e.g. 1080, 720, 480)
+        #[arg(long)]
+        max_height: Option<u32>,
+
         #[arg(long)]
         json: bool,
     },
@@ -115,7 +127,7 @@ fn main() -> Result<()> {
             let target = Format::from_name(&to)
                 .with_context(|| format!("unknown target format: '{to}'"))?;
             let q = QualityPreset::from_name(&preset)
-                .with_context(|| format!("unknown preset: '{preset}' (use max, balanced, compact)"))?;
+                .with_context(|| format!("unknown preset: '{preset}' (use max, balanced, compact, tiny)"))?;
 
             let mut receipts = Vec::new();
             let mut failed = 0usize;
@@ -147,12 +159,19 @@ fn main() -> Result<()> {
             }
         }
 
-        Commands::Compress { inputs, preset, json } => {
-            let q = QualityPreset::from_name(&preset).unwrap_or(QualityPreset::Compact);
+        Commands::Compress { inputs, preset, target_pct, codec, max_height, json } => {
+            let q = QualityPreset::from_name(&preset)
+                .with_context(|| format!("unknown preset: '{preset}' (use max, balanced, compact, tiny)"))?;
             let mut receipts = Vec::new();
             let mut failed = 0usize;
             for input in &inputs {
-                match run_compress(input, q, None, |_| {}) {
+                let res = if let Some(pct) = target_pct {
+                    let target_fmt = codec.as_deref().and_then(Format::from_name);
+                    run_shrink_target(input, pct.clamp(10, 95), target_fmt, max_height, None, |_| {})
+                } else {
+                    run_compress(input, q, None, |_| {})
+                };
+                match res {
                     Ok((receipt, _)) => {
                         if !json {
                             println!("OK  {} -> {} ({} bytes, verified)", input.display(), receipt.output.display(), receipt.output_bytes);
@@ -336,6 +355,13 @@ where
     }
 
     let output_bytes = verify_output(tmp.temp_path(), info.format)?;
+    // Never-Bigger Guard: reject compressed copy if it failed to reduce file size
+    if output_bytes >= info.size_bytes {
+        bail!(
+            "already optimal ({} bytes) — compressed output ({output_bytes} bytes) was not smaller; try a lower target or H.265/WebM",
+            info.size_bytes
+        );
+    }
     let final_path = tmp.commit()?;
     let savings_pct = compute_savings(info.size_bytes, output_bytes);
 
@@ -353,17 +379,90 @@ where
     ))
 }
 
+fn run_shrink_target<F>(
+    src: &Path,
+    target_pct: u32,
+    codec_override: Option<Format>,
+    max_height: Option<u32>,
+    registry: Option<&ProcessRegistry>,
+    mut on_progress: F,
+) -> Result<(ConversionReceipt, f64)>
+where
+    F: FnMut(engine_ffmpeg::ProgressEvent),
+{
+    let info = probe_file(src)?;
+    let target_bytes = ((info.size_bytes as f64) * (target_pct.clamp(10, 95) as f64 / 100.0)).max(1024.0) as u64;
+    let out_fmt = match info.format.family() {
+        core_engine::Family::Video => codec_override.unwrap_or(Format::H265),
+        _ => info.format,
+    };
+    let stem = core_engine::atomic::clean_stem(src);
+    let synthetic = src.with_file_name(format!("{stem}-shrunk.{}", out_fmt.ext()));
+    let tmp = AtomicTempFile::new(&synthetic, out_fmt, src.parent())?;
+
+    let engine = match info.format.family() {
+        core_engine::Family::Video => {
+            engine_ffmpeg::shrink_video_to_target(src, tmp.temp_path(), target_bytes, out_fmt, max_height, registry, &mut on_progress)?;
+            Engine::Ffmpeg
+        }
+        _ => {
+            let preset = if target_pct <= 25 {
+                QualityPreset::Tiny
+            } else if target_pct <= 55 {
+                QualityPreset::Compact
+            } else if target_pct <= 80 {
+                QualityPreset::Balanced
+            } else {
+                QualityPreset::Max
+            };
+            let plan = matrix::compression_plan(info.format, preset)?;
+            match plan.engine {
+                Engine::Ffmpeg => engine_ffmpeg::convert_with_progress(&plan, src, tmp.temp_path(), registry, &mut on_progress)?,
+                Engine::MacosNative => engine_macos::convert(&plan, src, tmp.temp_path())?,
+                Engine::PureRust => bail!("target shrink not supported for {:?}", info.format),
+            }
+            plan.engine
+        }
+    };
+
+    let output_bytes = verify_output(tmp.temp_path(), out_fmt)?;
+    if output_bytes >= info.size_bytes {
+        bail!(
+            "already optimal ({} bytes) — shrunk output ({output_bytes} bytes) was not smaller; try H.265/WebM or a lower %",
+            info.size_bytes
+        );
+    }
+    let final_path = tmp.commit()?;
+    let savings_pct = compute_savings(info.size_bytes, output_bytes);
+    Ok((
+        ConversionReceipt {
+            source: src.to_path_buf(),
+            output: final_path,
+            source_format: info.format,
+            target_format: out_fmt,
+            engine,
+            output_bytes,
+            verified: true,
+        },
+        savings_pct,
+    ))
+}
+
 fn run_strip_metadata(src: &Path) -> Result<PathBuf> {
     let info = probe_file(src)?;
-    let stem = src.file_stem().and_then(|s| s.to_str()).unwrap_or("file");
+    let stem = core_engine::atomic::clean_stem(src);
     let synthetic = src.with_file_name(format!("{stem}-clean.{}", info.format.ext()));
     let tmp = AtomicTempFile::new(&synthetic, info.format, src.parent())?;
 
     let out = Command::new(engine_ffmpeg::find_bin("exiftool"))
         .arg("-all=")
+        .arg("-TagsFromFile")
+        .arg("@")
+        .arg("-Orientation")
+        .arg("-ICC_Profile")
         .arg("-o")
         .arg(tmp.temp_path())
-        .arg(src)
+        .arg(engine_ffmpeg::safe_path_arg(src))
         .output()
         .context("failed to launch exiftool")?;
 
@@ -415,6 +514,9 @@ struct ServeRequest {
     paths: Vec<PathBuf>,
     to: Option<String>,
     preset: Option<String>,
+    target_pct: Option<u32>,
+    codec: Option<String>,
+    max_height: Option<u32>,
 }
 
 fn emit_json(writer: &Arc<Mutex<std::io::Stdout>>, value: serde_json::Value) {
@@ -458,7 +560,8 @@ fn run_serve_loop() -> Result<()> {
             }
 
             "doctor" => {
-                emit_json(&stdout, json!({ "id": req.id, "event": "doctor", "checks": run_doctor() }));
+                let caps = engine_ffmpeg::probe_capabilities();
+                emit_json(&stdout, json!({ "id": req.id, "event": "doctor", "checks": run_doctor(), "capabilities": caps }));
             }
 
             "cancel" => {
@@ -551,6 +654,40 @@ fn run_serve_loop() -> Result<()> {
                             }
                             Err(e) => {
                                 emit_json(&out, json!({ "id": req.id, "event": "failed", "stage": "convert", "detail": e.to_string() }));
+                                return;
+                            }
+                        }
+                    }
+                    emit_json(&out, json!({ "id": req.id, "event": "completed", "items": completed }));
+                });
+            }
+
+            "shrink" => {
+                let out = stdout.clone();
+                let reg = registry.clone();
+                reg.reset_cancel();
+                std::thread::spawn(move || {
+                    let pct = req.target_pct.unwrap_or(50).clamp(10, 95);
+                    let codec_fmt = req.codec.as_deref().and_then(Format::from_name);
+                    emit_json(&out, json!({ "id": req.id, "event": "started", "count": req.paths.len(), "to": format!("{pct}%") }));
+                    let mut completed = Vec::new();
+                    for p in &req.paths {
+                        if reg.is_cancelled() {
+                            emit_json(&out, json!({ "id": req.id, "event": "cancelled" }));
+                            return;
+                        }
+                        match run_shrink_target(p, pct, codec_fmt, req.max_height, Some(&reg), |ev| {
+                            emit_json(&out, json!({ "id": req.id, "event": "progress", "pct": ev.percent, "speed": ev.speed, "eta_secs": ev.eta_secs }));
+                        }) {
+                            Ok((receipt, savings_pct)) => {
+                                completed.push(json!({ "receipt": receipt, "savings_pct": savings_pct }));
+                            }
+                            Err(e) => {
+                                if reg.is_cancelled() {
+                                    emit_json(&out, json!({ "id": req.id, "event": "cancelled" }));
+                                } else {
+                                    emit_json(&out, json!({ "id": req.id, "event": "failed", "stage": "shrink", "detail": e.to_string() }));
+                                }
                                 return;
                             }
                         }
@@ -665,14 +802,22 @@ struct DoctorCheck {
 }
 
 fn run_doctor() -> Vec<DoctorCheck> {
-    vec![
+    let mut checks = vec![
         check_bin("ffmpeg", &["-version"], true),
         check_bin("ffprobe", &["-version"], true),
         check_bin("cwebp", &["-version"], true),
         check_bin("/usr/bin/sips", &["--version"], true),
         check_bin("/usr/bin/textutil", &["-help"], true),
         check_bin("exiftool", &["-ver"], false),
-    ]
+    ];
+    let has_native = engine_macos::find_native_helper().is_some();
+    checks.push(DoctorCheck {
+        name: "peel-native".to_string(),
+        ok: has_native,
+        required: false,
+        detail: if has_native { "bundled".into() } else { "fallback to sips".into() },
+    });
+    checks
 }
 
 fn check_bin(name: &str, args: &[&str], required: bool) -> DoctorCheck {

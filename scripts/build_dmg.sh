@@ -7,7 +7,7 @@ BUILD="$ROOT/build"
 DIST="$BUILD/dist"
 APP="$BUILD/Peel.app"
 
-if [ ! -d "$APP" ]; then
+if [ ! -x "$APP/Contents/MacOS/PeelApp" ] || [ ! -x "$APP/Contents/MacOS/peel" ] || [ ! -x "$APP/Contents/MacOS/peel-native" ] || [ ! -f "$APP/Contents/Info.plist" ]; then
   "$ROOT/scripts/build_app.sh"
 fi
 
@@ -22,7 +22,7 @@ echo "==> Packaging $ZIP_NAME ..."
 ditto -c -k --keepParent "$APP" "$DIST/$ZIP_NAME"
 
 echo "==> Packaging $CLI_NAME ..."
-tar -czf "$DIST/$CLI_NAME" -C "$APP/Contents/MacOS" peel
+tar -czf "$DIST/$CLI_NAME" -C "$APP/Contents/MacOS" peel peel-native
 
 echo "==> Packaging $DMG_NAME (drag-to-Applications)..."
 DMG_STAGE="$BUILD/dmg_stage"

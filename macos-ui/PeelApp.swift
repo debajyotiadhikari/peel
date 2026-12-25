@@ -166,6 +166,7 @@ private var gHotKeyHandler: (() -> Void)?
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let ipc = PeelIPCClient()
     private let toast = ToastPanelController()
+    private let shrinkSheet = ShrinkSheetController()
     private let settings = PeelSettings.shared
 
     private var statusItem: NSStatusItem!
@@ -182,8 +183,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var doctorChecks: [DoctorCheckItem] = []
     private var lastAnchor: NSPoint = .zero
     private var activeJobID: UInt64?
+    private var activeProbeID: UInt64?
+    private var lastDragChangeCount: Int = NSPasteboard(name: .drag).changeCount
     private var dragMonitor: Any?
     private var keyMonitor: Any?
+    private var flagsMonitor: Any?
     private var localKeyMonitor: Any?
     private var clickOutsideMonitor: Any?
     private var mouseUpMonitor: Any?
@@ -232,8 +236,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func wireIPC() {
-        ipc.onTargets = { [weak self] _, srcFormats, formats, totalBytes in
-            guard let self else { return }
+        ipc.onTargets = { [weak self] id, srcFormats, formats, totalBytes in
+            guard let self, self.activeProbeID == nil || self.activeProbeID == id else { return }
+            self.activeProbeID = nil
             self.currentSourceFormats = srcFormats
             if self.currentMode == .convert {
                 let pinned = self.pinnedForSource(srcFormats.first ?? "")
@@ -289,8 +294,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
 
-        ipc.onFailed = { [weak self] _, stage, detail in
+        ipc.onFailed = { [weak self] id, stage, detail in
             guard let self else { return }
+            // Ignore stale failures from previously cancelled jobs
+            if let active = self.activeJobID, id != 0 && id != active { return }
             self.activeJobID = nil
             self.wheelView.visualState = .failed(message: detail)
             PeelTheme.playSound("Basso", enabled: self.settings.soundEnabled)
@@ -586,10 +593,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let mode = desired else { return }
 
             let pb = NSPasteboard(name: .drag)
+            let count = pb.changeCount
             guard (pb.types ?? []).contains(.fileURL) else { return }
 
             Task { @MainActor in
                 guard let self else { return }
+                // Only summon for a genuinely NEW drag session (never stale drag pasteboard on text select!)
+                guard count != self.lastDragChangeCount else { return }
                 if mode == .convert && !self.settings.shiftConvertEnabled { return }
                 if mode == .tools && !self.settings.cmdToolsEnabled { return }
                 if mode == .actions && !self.settings.ctrlActionsEnabled { return }
@@ -602,6 +612,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                             self.dragArmedTimer = nil
                             let mouse = NSEvent.mouseLocation
                             let dragPB = NSPasteboard(name: .drag)
+                            self.lastDragChangeCount = dragPB.changeCount
                             self.summonWheel(mode: mode, near: mouse)
                             if let urls = dragPB.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL], !urls.isEmpty {
                                 self.probeFiles(urls)
@@ -619,14 +630,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
 
+        flagsMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.flagsChanged]) { [weak self] event in
+            guard event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .option else { return }
+            Task { @MainActor in
+                guard let self, self.wheelPanel.isVisible else { return }
+                self.currentPreset = self.currentPreset.next()
+                self.wheelView.preset = self.currentPreset
+            }
+        }
+
         keyMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.keyDown]) { [weak self] event in
             Task { @MainActor in
                 guard let self, self.wheelPanel.isVisible else { return }
                 if event.keyCode == 53 { // Esc
                     self.cancelOrDismiss()
-                } else if event.keyCode == 58 { // Option tap cycles preset
-                    self.currentPreset = self.currentPreset.next()
-                    self.wheelView.preset = self.currentPreset
                 }
             }
         }
@@ -687,13 +704,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func dismissWheel() {
         wheelPanel.orderOut(nil)
+        if activeJobID == nil {
+            wheelView.visualState = .idle
+        }
     }
 
     private func cancelOrDismiss() {
+        shrinkSheet.dismiss()
         if activeJobID != nil {
             ipc.cancel()
             activeJobID = nil
         }
+        wheelView.visualState = .idle
         dismissWheel()
     }
 
@@ -708,7 +730,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             wheelView.visualState = .ready
             return
         }
-        _ = ipc.probeTargets(paths: urls.map(\.path))
+        activeProbeID = ipc.probeTargets(paths: urls.map(\.path))
     }
 
     private func loadThumbnail(for url: URL) {
@@ -736,9 +758,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case .convert(let fmt):
             wheelView.visualState = .converting(pct: 2, speed: nil)
             activeJobID = ipc.convert(paths: paths, to: fmt, preset: currentPreset)
-        case .compress:
+        case .shrinkSheet:
+            let urls = currentURLs
+            let srcFmts = currentSourceFormats
+            let anchor = lastAnchor
+            dismissWheel()
+            shrinkSheet.show(urls: urls, sourceFormats: srcFmts, anchor: anchor) { [weak self] opts in
+                guard let self else { return }
+                self.summonWheel(mode: .convert, near: anchor)
+                self.wheelView.visualState = .converting(pct: 2, speed: nil)
+                self.activeJobID = self.ipc.shrink(
+                    paths: urls.map(\.path),
+                    targetPct: opts.targetPct,
+                    codec: opts.codec,
+                    maxHeight: opts.maxHeight
+                )
+            }
+        case .compress(let preset):
             wheelView.visualState = .converting(pct: 2, speed: nil)
-            activeJobID = ipc.compress(paths: paths, preset: .compact)
+            activeJobID = ipc.compress(paths: paths, preset: preset)
         case .stripMetadata:
             wheelView.visualState = .verifying
             activeJobID = ipc.stripMetadata(paths: paths)

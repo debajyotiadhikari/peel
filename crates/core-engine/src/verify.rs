@@ -36,8 +36,18 @@ pub fn verify_output(path: &Path, expected: Format) -> Result<u64, ConversionErr
             (detected.format, expected),
             (Format::Mp4, Format::Mov)
                 | (Format::Mov, Format::Mp4)
+                | (Format::Mp4, Format::H265)
+                | (Format::H265, Format::Mp4)
+                | (Format::Mp4, Format::Av1)
+                | (Format::Av1, Format::Mp4)
+                | (Format::Mov, Format::Prores)
+                | (Format::Prores, Format::Mov)
+                | (Format::Mp4, Format::Prores)
                 | (Format::Mp4, Format::M4a)
                 | (Format::M4a, Format::Mp4)
+                | (Format::M4a, Format::Alac)
+                | (Format::Alac, Format::M4a)
+                | (Format::Mp4, Format::Alac)
                 | (Format::Mp4, Format::M4v)
                 | (Format::M4v, Format::Mp4)
                 | (Format::Mp4, Format::ThreeGp)
@@ -87,8 +97,11 @@ fn verify_pdf_tail(path: &Path) -> Result<(), ConversionError> {
     Ok(())
 }
 
+const MAX_ARCHIVE_BYTES: u64 = 16 * 1024 * 1024 * 1024; // 16 GiB bomb guard
+
 fn verify_archive(path: &Path, expected: Format) -> Result<(), ConversionError> {
     let file = File::open(path)?;
+    let mut total_read = 0u64;
     match expected {
         Format::Zip => {
             let mut archive = ZipArchive::new(file).map_err(|e| ConversionError::VerificationFailed {
@@ -96,10 +109,24 @@ fn verify_archive(path: &Path, expected: Format) -> Result<(), ConversionError> 
                 detail: e.to_string(),
             })?;
             for i in 0..archive.len() {
-                archive.by_index(i).map_err(|e| ConversionError::VerificationFailed {
+                let entry = archive.by_index(i).map_err(|e| ConversionError::VerificationFailed {
                     stage: "zip_entry",
                     detail: e.to_string(),
                 })?;
+                let remaining = MAX_ARCHIVE_BYTES.saturating_sub(total_read);
+                let copied = std::io::copy(&mut entry.take(remaining + 1), &mut std::io::sink()).map_err(|err| {
+                    ConversionError::VerificationFailed {
+                        stage: "zip_payload",
+                        detail: err.to_string(),
+                    }
+                })?;
+                total_read += copied;
+                if total_read > MAX_ARCHIVE_BYTES {
+                    return Err(ConversionError::VerificationFailed {
+                        stage: "archive_bomb_limit",
+                        detail: "archive exceeds 16 GiB safety cap".to_string(),
+                    });
+                }
             }
         }
         Format::Tar => {
@@ -108,16 +135,24 @@ fn verify_archive(path: &Path, expected: Format) -> Result<(), ConversionError> 
                 stage: "tar_integrity",
                 detail: e.to_string(),
             })? {
-                let mut e = entry.map_err(|err| ConversionError::VerificationFailed {
+                let e = entry.map_err(|err| ConversionError::VerificationFailed {
                     stage: "tar_entry",
                     detail: err.to_string(),
                 })?;
-                std::io::copy(&mut e, &mut std::io::sink()).map_err(|err| {
+                let remaining = MAX_ARCHIVE_BYTES.saturating_sub(total_read);
+                let copied = std::io::copy(&mut e.take(remaining + 1), &mut std::io::sink()).map_err(|err| {
                     ConversionError::VerificationFailed {
                         stage: "tar_payload",
                         detail: err.to_string(),
                     }
                 })?;
+                total_read += copied;
+                if total_read > MAX_ARCHIVE_BYTES {
+                    return Err(ConversionError::VerificationFailed {
+                        stage: "archive_bomb_limit",
+                        detail: "archive exceeds 16 GiB safety cap".to_string(),
+                    });
+                }
             }
         }
         Format::TarGz => {
@@ -127,16 +162,24 @@ fn verify_archive(path: &Path, expected: Format) -> Result<(), ConversionError> 
                 stage: "targz_integrity",
                 detail: e.to_string(),
             })? {
-                let mut e = entry.map_err(|err| ConversionError::VerificationFailed {
+                let e = entry.map_err(|err| ConversionError::VerificationFailed {
                     stage: "targz_entry",
                     detail: err.to_string(),
                 })?;
-                std::io::copy(&mut e, &mut std::io::sink()).map_err(|err| {
+                let remaining = MAX_ARCHIVE_BYTES.saturating_sub(total_read);
+                let copied = std::io::copy(&mut e.take(remaining + 1), &mut std::io::sink()).map_err(|err| {
                     ConversionError::VerificationFailed {
                         stage: "targz_payload",
                         detail: err.to_string(),
                     }
                 })?;
+                total_read += copied;
+                if total_read > MAX_ARCHIVE_BYTES {
+                    return Err(ConversionError::VerificationFailed {
+                        stage: "archive_bomb_limit",
+                        detail: "archive exceeds 16 GiB safety cap".to_string(),
+                    });
+                }
             }
         }
         _ => {}

@@ -2,6 +2,20 @@
 
 All notable changes to Peel are documented here (Keep a Changelog format).
 
+## [1.1.0] - 2026-12-25
+### Added
+- **Target-% Shrink Sheet (`PeelShrinkSheet.swift`)** — choose `10%–95%` target size (or quick chips `10/25/50/70/90%`), video codec (`H.265`, `AV1`, `WebM`, `H.264`), max resolution cap, honest quality-hit preview, and explicit PDF rasterization notice.
+- **2-Pass Video Target Shrink** (`peel compress --target-pct N --codec ... --max-height ...`) with private temp passlogs, overshoot retry, and **Never-Bigger Guard**.
+- **New Codecs & Targets:** `H.265 (hvc1)`, `AV1 (libsvtav1)`, `ProRes 422`, and `ALAC`; split wheel overflow groups (`VIDEO ▸`, `AUDIO ▸`, `MORE ▸`) capped at `<= 8` items each to avoid wedge overlap.
+- **Security & Reliability Hardening:** atomic non-overwriting `hard_link` commits, archive bomb size caps (`MAX_ARCHIVE_BYTES`), ZIP64 support, symlink-safe `tar.gz`, leading-`-` FFmpeg arg guards, `AtomicBool` cancel flags, `killpg` cleanup, `stdout`/`stderr` async draining in Swift IPC, and `peel doctor` capability + `peel-native` checks.
+### Fixed
+- Fixed `OGG` encoding when `libvorbis` is missing (falls back cleanly to built-in `vorbis -strict -2 -ac 2`).
+- Fixed bare relative filename panic in `atomic.rs` and case-insensitive `.TAR.GZ` stem handling.
+- Fixed EXIF orientation transforms in `peel-native.swift` using `CGImageSourceCreateThumbnailAtIndex`.
+- Fixed `merge-pdfs` JSON escaping and `compressPDF` cropBox/rotation scaling.
+- Preserved `Orientation` and `ICC_Profile` in `peel strip-metadata`.
+- Hardened `install.sh`, `build_app.sh` (strict `codesign --verify`), `build_dmg.sh` (includes `peel-native` in CLI tarball), and GitHub Actions (`ci.yml` + `release.yml`).
+
 ## [1.0.0] - 2026-12-25
 ### Added
 - **Silent background launch** — Peel sits quietly in the menu bar (`~0.0%` idle CPU) with zero startup popups.
