@@ -4,13 +4,13 @@ All notable changes to Peel are documented here (Keep a Changelog format).
 
 ## [2.1.0] - 2026-12-25
 ### Added
-- **100% Zero-Setup Self-Contained App Bundle:** `scripts/bundle_media_deps.py` bundles `ffmpeg`, `ffprobe`, `cwebp`, all 24 relocated `@loader_path` Mach-O dylibs, and standalone Perl `exiftool` right inside `Peel.app/Contents/Resources/vendor/` — verified working with `env -i PATH=/usr/bin:/bin` (zero Homebrew!). Added `THIRD_PARTY_LICENSES.md`.
-- **New `AC-3 · Light Glass` App Icon** + matching 5-petal lifted menu bar icon (`peel` silhouette).
+- **Self-contained app bundle:** `scripts/bundle_media_deps.py` bundles `ffmpeg`, `ffprobe`, `cwebp`, all 24 relocated `@loader_path` Mach-O dylibs, and standalone Perl `exiftool` inside `Peel.app/Contents/Resources/vendor/`. Verified working with `env -i PATH=/usr/bin:/bin` (no Homebrew needed). Added `THIRD_PARTY_LICENSES.md`.
+- **New app icon and matching menu bar icon.**
 - **1-Click Everyday Tools (Wheel Still ≤ 7 Petals):**
   - **`NO BG`** — offline background removal to transparent PNG (`VNGenerateForegroundInstanceMaskRequest`, macOS 14+).
   - **`OCR TEXT`** — offline text extraction from images & PDFs (`VNRecognizeTextRequest`).
   - **1-Click "Make Universal"** (puts `JPG` / `MP4` / `MP3` / `PDF` right at 12 o'clock).
-  - **Upload Limit Chips (`200 KB`, `2 MB`, `10 MB`, `25 MB`, `50%`, `75%`)** + signature **peel-back curled corner** preview in Shrink Studio.
+  - **Upload size presets (`200 KB`, `2 MB`, `10 MB`, `25 MB`, `50%`, `75%`)** in Shrink Studio.
   - **Peel Clipboard** button in the menu bar popover.
   - **Windows-Clean ZIP:** automatically skips `.DS_Store`, `__MACOSX`, and `._*` AppleDouble files.
 

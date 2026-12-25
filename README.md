@@ -78,7 +78,7 @@ Normally, turning an iPhone `.heic` photo into a `.jpg`, shrinking a huge video 
 - **Archives:** Convert between `ZIP ↔ TAR ↔ TAR.GZ`, pack multiple files/folders, or **safely extract** archives into a clean sibling folder.
 
 ### 2. Smart Tools (`⌘ Tools` — Shown Automatically for Your File Type)
-- **Shrink Studio (Video, Photo, Audio & PDF):** Choose **1-click Upload Limit chips** (`200 KB`, `2 MB`, `10 MB`, `25 MB`, `50%`, `75%`) or enter an exact MB target / percentage. Includes live preview with Peel's signature curled corner, `H.265` / `AV1` / `WebM` / `H.264` codec picker, resolution cap, honest PDF rasterization warning, and **Never-Bigger Guard** (refuses to save a bloated output if the file is already optimal).
+- **Shrink Studio (Video, Photo, Audio & PDF):** Pick quick size presets (`200 KB`, `2 MB`, `10 MB`, `25 MB`, `50%`, `75%`) or enter an exact MB target or percentage. Includes a live preview, `H.265` / `AV1` / `WebM` / `H.264` codec picker, resolution cap, PDF rasterization warning, and **Never-Bigger Guard** (skips saving if the output isn't smaller).
 - **1-Click Background Removal (`NO BG`):** Offline foreground cutout to transparent PNG using Apple Vision (macOS 14+).
 - **Offline Text Grabber (`OCR TEXT`):** Extracts text from photos, screenshots, and scanned PDFs straight to your clipboard — zero cloud uploads.
 - **Mute Video (Instant & Lossless):** Removes the audio track from any video in a split second with zero re-encoding.
