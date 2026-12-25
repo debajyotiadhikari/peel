@@ -29,7 +29,7 @@ swiftc -O \
   "$ROOT/macos-ui/peel-native.swift" \
   -o "$BUILD/peel-native"
 
-echo "==> 4/5 Compiling Peel.app v1.1.0 (Native macOS UI + Settings + Triggers)..."
+echo "==> 4/5 Compiling Peel.app v2.0.0 (Liquid Glass Hollow-Donut UI + Float Shelf + Triggers)..."
 rm -rf "$APP_DIR"
 mkdir -p "$MACOS" "$RESOURCES"
 cp "$ROOT/target/release/peel" "$MACOS/peel"
@@ -42,11 +42,14 @@ swiftc -O \
   -framework ApplicationServices \
   -framework Carbon \
   -framework QuickLookThumbnailing \
+  -framework QuickLookUI \
   -framework ServiceManagement \
   -framework UniformTypeIdentifiers \
+  "$ROOT/macos-ui/PeelDesignTokens.swift" \
   "$ROOT/macos-ui/PeelTheme.swift" \
   "$ROOT/macos-ui/PeelIPC.swift" \
   "$ROOT/macos-ui/PeelShrinkSheet.swift" \
+  "$ROOT/macos-ui/PeelFloatShelf.swift" \
   "$ROOT/macos-ui/PeelSettings.swift" \
   "$ROOT/macos-ui/PeelWheelView.swift" \
   "$ROOT/macos-ui/PeelApp.swift" \
@@ -71,9 +74,9 @@ cat > "$CONTENTS/Info.plist" <<'EOF'
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.1.0</string>
+    <string>2.0.0</string>
     <key>CFBundleVersion</key>
-    <string>110</string>
+    <string>200</string>
     <key>LSMinimumSystemVersion</key>
     <string>13.0</string>
     <key>LSUIElement</key>

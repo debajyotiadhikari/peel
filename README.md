@@ -24,7 +24,7 @@ curl -fsSL https://raw.githubusercontent.com/debajyotiadhikari/peel/main/install
 Checks Homebrew deps (`ffmpeg`, `webp`, `exiftool`), downloads the latest release `.zip`, **verifies `SHA256SUMS.txt`**, installs `/Applications/Peel.app`, links `/opt/homebrew/bin/peel`, and launches silently into your menu bar.
 
 ### Download `.dmg` or `.zip`
-- Grab **`Peel-1.1.0-arm64.dmg`** (drag to `Applications`), **`Peel-1.1.0-arm64.zip`**, or the standalone CLI from **[GitHub Releases](https://github.com/debajyotiadhikari/peel/releases/latest)**.
+- Grab **`Peel-2.0.0-arm64.dmg`** (drag to `Applications`), **`Peel-2.0.0-arm64.zip`**, or the standalone CLI from **[GitHub Releases](https://github.com/debajyotiadhikari/peel/releases/latest)**.
 - *Gatekeeper note:* Peel is currently ad-hoc signed (no paid Apple Developer ID notarization yet). If macOS warns on a browser download, open **System Settings → Privacy & Security → Open Anyway**, or use the one-line installer above.
 
 ### Build from Source
@@ -62,13 +62,17 @@ Peel launches **silently in your menu bar** (`~0.0%` idle CPU, zero startup popu
 
 ## Preview
 
-| Image Wheel & Hover | Dual-Ring Video Fan (`MORE ▸`) |
+| Light Convert Wheel | Dark Tools Wheel |
 | :---: | :---: |
-| <img src="docs/assets/wheel-image.png" width="380" alt="Image Wheel" /> | <img src="docs/assets/wheel-video-fan.png" width="380" alt="Video Dual-Ring Fan" /> |
+| <img src="docs/assets/wheel-image.png" width="380" alt="Light Convert Wheel" /> | <img src="docs/assets/wheel-dark-tools.png" width="380" alt="Dark Tools Wheel" /> |
 
-| Progress Puck | Verified Commit |
+| Dual-Ring Video Fan | Actions Wheel |
 | :---: | :---: |
-| <img src="docs/assets/wheel-progress.png" width="380" alt="Progress Puck" /> | <img src="docs/assets/wheel-done.png" width="380" alt="Verified Done" /> |
+| <img src="docs/assets/wheel-video-fan.png" width="380" alt="Video Dual-Ring Fan" /> | <img src="docs/assets/wheel-actions.png" width="380" alt="File Actions Wheel" /> |
+
+| Empty Drop Hub | Progress Pill |
+| :---: | :---: |
+| <img src="docs/assets/wheel-empty-drop.png" width="380" alt="Empty Drop Hub" /> | <img src="docs/assets/wheel-progress.png" width="380" alt="Progress Pill" /> |
 
 ---
 
@@ -107,6 +111,10 @@ Customize which **favorite formats** sit on your primary ring anytime via **Peel
 peel convert photo.heic --to webp --preset balanced
 peel compress clip.mp4 --preset compact
 peel compress clip.mp4 --target-pct 50 --codec h265 --max-height 1080
+peel compress clip.mp4 --target-bytes 25000000 --codec av1
+peel mute clip.mp4
+peel extract archive.zip
+peel sub-txt captions.srt
 peel strip-metadata photo.jpg
 peel archive ./file1 ./file2 --to targz
 peel doctor

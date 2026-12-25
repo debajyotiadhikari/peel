@@ -53,13 +53,44 @@ enum Commands {
         #[arg(long)]
         target_pct: Option<u32>,
 
-        /// Optional codec override for video target-size shrink (h264, h265, webm)
+        /// Optional exact target size in bytes (overrides --target-pct)
+        #[arg(long)]
+        target_bytes: Option<u64>,
+
+        /// Optional codec override for video target-size shrink (h264, h265, av1, webm)
         #[arg(long)]
         codec: Option<String>,
 
         /// Optional maximum video height (e.g. 1080, 720, 480)
         #[arg(long)]
         max_height: Option<u32>,
+
+        #[arg(long)]
+        json: bool,
+    },
+
+    /// Losslessly strip audio track from video files (-c:v copy -an)
+    Mute {
+        #[arg(required = true)]
+        inputs: Vec<PathBuf>,
+
+        #[arg(long)]
+        json: bool,
+    },
+
+    /// Safely extract ZIP, TAR, or TAR.GZ archives into a sibling folder
+    Extract {
+        #[arg(required = true)]
+        inputs: Vec<PathBuf>,
+
+        #[arg(long)]
+        json: bool,
+    },
+
+    /// Export plain spoken dialogue text from SRT or VTT subtitles
+    SubTxt {
+        #[arg(required = true)]
+        inputs: Vec<PathBuf>,
 
         #[arg(long)]
         json: bool,
@@ -159,15 +190,16 @@ fn main() -> Result<()> {
             }
         }
 
-        Commands::Compress { inputs, preset, target_pct, codec, max_height, json } => {
+        Commands::Compress { inputs, preset, target_pct, target_bytes, codec, max_height, json } => {
             let q = QualityPreset::from_name(&preset)
                 .with_context(|| format!("unknown preset: '{preset}' (use max, balanced, compact, tiny)"))?;
             let mut receipts = Vec::new();
             let mut failed = 0usize;
             for input in &inputs {
-                let res = if let Some(pct) = target_pct {
+                let res = if target_bytes.is_some() || target_pct.is_some() {
                     let target_fmt = codec.as_deref().and_then(Format::from_name);
-                    run_shrink_target(input, pct.clamp(10, 95), target_fmt, max_height, None, |_| {})
+                    let pct = target_pct.unwrap_or(50).clamp(10, 95);
+                    run_shrink_target(input, pct, target_bytes, target_fmt, max_height, None, |_| {})
                 } else {
                     run_compress(input, q, None, |_| {})
                 };
@@ -189,6 +221,81 @@ fn main() -> Result<()> {
             }
             if failed > 0 {
                 bail!("{failed} compression(s) failed");
+            }
+        }
+
+        Commands::Mute { inputs, json } => {
+            let mut receipts = Vec::new();
+            let mut failed = 0usize;
+            for input in &inputs {
+                match run_mute_video(input, None, |_| {}) {
+                    Ok((receipt, _)) => {
+                        if !json {
+                            println!("OK  {} -> {} ({} bytes, muted)", input.display(), receipt.output.display(), receipt.output_bytes);
+                        }
+                        receipts.push(receipt);
+                    }
+                    Err(e) => {
+                        failed += 1;
+                        eprintln!("ERR {}: {e}", input.display());
+                    }
+                }
+            }
+            if json {
+                println!("{}", serde_json::to_string_pretty(&receipts)?);
+            }
+            if failed > 0 {
+                bail!("{failed} mute(s) failed");
+            }
+        }
+
+        Commands::Extract { inputs, json } => {
+            let mut outputs = Vec::new();
+            let mut failed = 0usize;
+            for input in &inputs {
+                match run_extract_archive(input) {
+                    Ok((out_dir, count)) => {
+                        if !json {
+                            println!("OK  {} -> {} ({count} file(s))", input.display(), out_dir.display());
+                        }
+                        outputs.push(out_dir);
+                    }
+                    Err(e) => {
+                        failed += 1;
+                        eprintln!("ERR {}: {e}", input.display());
+                    }
+                }
+            }
+            if json {
+                println!("{}", serde_json::to_string_pretty(&outputs)?);
+            }
+            if failed > 0 {
+                bail!("{failed} extraction(s) failed");
+            }
+        }
+
+        Commands::SubTxt { inputs, json } => {
+            let mut receipts = Vec::new();
+            let mut failed = 0usize;
+            for input in &inputs {
+                match run_subtitle_txt(input) {
+                    Ok((receipt, _)) => {
+                        if !json {
+                            println!("OK  {} -> {} ({} bytes)", input.display(), receipt.output.display(), receipt.output_bytes);
+                        }
+                        receipts.push(receipt);
+                    }
+                    Err(e) => {
+                        failed += 1;
+                        eprintln!("ERR {}: {e}", input.display());
+                    }
+                }
+            }
+            if json {
+                println!("{}", serde_json::to_string_pretty(&receipts)?);
+            }
+            if failed > 0 {
+                bail!("{failed} subtitle export(s) failed");
             }
         }
 
@@ -382,6 +489,7 @@ where
 fn run_shrink_target<F>(
     src: &Path,
     target_pct: u32,
+    explicit_target_bytes: Option<u64>,
     codec_override: Option<Format>,
     max_height: Option<u32>,
     registry: Option<&ProcessRegistry>,
@@ -391,7 +499,14 @@ where
     F: FnMut(engine_ffmpeg::ProgressEvent),
 {
     let info = probe_file(src)?;
-    let target_bytes = ((info.size_bytes as f64) * (target_pct.clamp(10, 95) as f64 / 100.0)).max(1024.0) as u64;
+    let effective_pct = if let Some(b) = explicit_target_bytes {
+        (((b as f64) / (info.size_bytes.max(1) as f64)) * 100.0).round().clamp(5.0, 98.0) as u32
+    } else {
+        target_pct.clamp(10, 95)
+    };
+    let target_bytes = explicit_target_bytes
+        .map(|b| b.max(1024))
+        .unwrap_or_else(|| ((info.size_bytes as f64) * (target_pct.clamp(10, 95) as f64 / 100.0)).max(1024.0) as u64);
     let out_fmt = match info.format.family() {
         core_engine::Family::Video => codec_override.unwrap_or(Format::H265),
         _ => info.format,
@@ -406,11 +521,11 @@ where
             Engine::Ffmpeg
         }
         _ => {
-            let preset = if target_pct <= 25 {
+            let preset = if effective_pct <= 25 {
                 QualityPreset::Tiny
-            } else if target_pct <= 55 {
+            } else if effective_pct <= 55 {
                 QualityPreset::Compact
-            } else if target_pct <= 80 {
+            } else if effective_pct <= 80 {
                 QualityPreset::Balanced
             } else {
                 QualityPreset::Max
@@ -478,6 +593,81 @@ fn run_strip_metadata(src: &Path) -> Result<PathBuf> {
     Ok(tmp.commit()?)
 }
 
+fn run_mute_video<F>(
+    src: &Path,
+    registry: Option<&ProcessRegistry>,
+    mut on_progress: F,
+) -> Result<(ConversionReceipt, f64)>
+where
+    F: FnMut(engine_ffmpeg::ProgressEvent),
+{
+    let info = probe_file(src)?;
+    let stem = core_engine::atomic::clean_stem(src);
+    let synthetic = src.with_file_name(format!("{stem}-muted.{}", info.format.ext()));
+    let tmp = AtomicTempFile::new(&synthetic, info.format, src.parent())?;
+    engine_ffmpeg::mute_video(src, tmp.temp_path(), info.format, registry, &mut on_progress)?;
+    let output_bytes = verify_output(tmp.temp_path(), info.format)?;
+    let final_path = tmp.commit()?;
+    let savings_pct = compute_savings(info.size_bytes, output_bytes);
+    Ok((
+        ConversionReceipt {
+            source: src.to_path_buf(),
+            output: final_path,
+            source_format: info.format,
+            target_format: info.format,
+            engine: Engine::Ffmpeg,
+            output_bytes,
+            verified: true,
+        },
+        savings_pct,
+    ))
+}
+
+fn run_extract_archive(src: &Path) -> Result<(PathBuf, usize)> {
+    let info = probe_file(src)?;
+    let stem = core_engine::atomic::clean_stem(src);
+    let parent = src.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or_else(|| Path::new("."));
+    let mut out_dir = parent.join(&stem);
+    let mut idx = 2usize;
+    while out_dir.exists() {
+        out_dir = parent.join(format!("{stem} ({idx})"));
+        idx += 1;
+    }
+    match engine_pure::extract_archive(src, &out_dir, info.format) {
+        Ok(count) => Ok((out_dir, count)),
+        Err(e) => {
+            let _ = std::fs::remove_dir_all(&out_dir);
+            Err(e.into())
+        }
+    }
+}
+
+fn run_subtitle_txt(src: &Path) -> Result<(ConversionReceipt, f64)> {
+    let info = probe_file(src)?;
+    if !matches!(info.format, Format::Srt | Format::Vtt) {
+        bail!("expected .srt or .vtt subtitle file, got {:?}", info.format);
+    }
+    let stem = core_engine::atomic::clean_stem(src);
+    let synthetic = src.with_file_name(format!("{stem}.txt"));
+    let tmp = AtomicTempFile::new(&synthetic, Format::Txt, src.parent())?;
+    engine_pure::subtitle_to_txt(src, tmp.temp_path())?;
+    let output_bytes = std::fs::metadata(tmp.temp_path())?.len();
+    let final_path = tmp.commit()?;
+    let savings_pct = compute_savings(info.size_bytes, output_bytes);
+    Ok((
+        ConversionReceipt {
+            source: src.to_path_buf(),
+            output: final_path,
+            source_format: info.format,
+            target_format: Format::Txt,
+            engine: Engine::PureRust,
+            output_bytes,
+            verified: true,
+        },
+        savings_pct,
+    ))
+}
+
 fn run_archive_create(inputs: &[PathBuf], target: Format) -> Result<PathBuf> {
     if !matches!(target, Format::Zip | Format::TarGz) {
         bail!("archive creation supports zip or tar.gz");
@@ -515,6 +705,7 @@ struct ServeRequest {
     to: Option<String>,
     preset: Option<String>,
     target_pct: Option<u32>,
+    target_bytes: Option<u64>,
     codec: Option<String>,
     max_height: Option<u32>,
 }
@@ -676,7 +867,7 @@ fn run_serve_loop() -> Result<()> {
                             emit_json(&out, json!({ "id": req.id, "event": "cancelled" }));
                             return;
                         }
-                        match run_shrink_target(p, pct, codec_fmt, req.max_height, Some(&reg), |ev| {
+                        match run_shrink_target(p, pct, req.target_bytes, codec_fmt, req.max_height, Some(&reg), |ev| {
                             emit_json(&out, json!({ "id": req.id, "event": "progress", "pct": ev.percent, "speed": ev.speed, "eta_secs": ev.eta_secs }));
                         }) {
                             Ok((receipt, savings_pct)) => {
@@ -742,6 +933,75 @@ fn run_serve_loop() -> Result<()> {
                             }
                             Err(e) => {
                                 emit_json(&out, json!({ "id": req.id, "event": "failed", "stage": "strip_metadata", "detail": e.to_string() }));
+                                return;
+                            }
+                        }
+                    }
+                    emit_json(&out, json!({ "id": req.id, "event": "completed", "items": completed }));
+                });
+            }
+
+            "mute" => {
+                let out = stdout.clone();
+                let reg = registry.clone();
+                reg.reset_cancel();
+                std::thread::spawn(move || {
+                    emit_json(&out, json!({ "id": req.id, "event": "started", "count": req.paths.len(), "to": "muted" }));
+                    let mut completed = Vec::new();
+                    for p in &req.paths {
+                        match run_mute_video(p, Some(&reg), |ev| {
+                            emit_json(&out, json!({ "id": req.id, "event": "progress", "pct": ev.percent, "speed": ev.speed, "eta_secs": ev.eta_secs }));
+                        }) {
+                            Ok((receipt, savings_pct)) => completed.push(json!({ "receipt": receipt, "savings_pct": savings_pct })),
+                            Err(e) => {
+                                emit_json(&out, json!({ "id": req.id, "event": "failed", "stage": "mute", "detail": e.to_string() }));
+                                return;
+                            }
+                        }
+                    }
+                    emit_json(&out, json!({ "id": req.id, "event": "completed", "items": completed }));
+                });
+            }
+
+            "extract" => {
+                let out = stdout.clone();
+                std::thread::spawn(move || {
+                    emit_json(&out, json!({ "id": req.id, "event": "started", "count": req.paths.len(), "to": "extracted" }));
+                    let mut completed = Vec::new();
+                    for p in &req.paths {
+                        match run_extract_archive(p) {
+                            Ok((dir, _)) => {
+                                completed.push(json!({
+                                    "receipt": {
+                                        "source": p,
+                                        "output": dir,
+                                        "output_bytes": 0,
+                                        "engine": "purerust",
+                                        "verified": true
+                                    },
+                                    "savings_pct": 0.0
+                                }));
+                            }
+                            Err(e) => {
+                                emit_json(&out, json!({ "id": req.id, "event": "failed", "stage": "extract", "detail": e.to_string() }));
+                                return;
+                            }
+                        }
+                    }
+                    emit_json(&out, json!({ "id": req.id, "event": "completed", "items": completed }));
+                });
+            }
+
+            "sub_txt" => {
+                let out = stdout.clone();
+                std::thread::spawn(move || {
+                    emit_json(&out, json!({ "id": req.id, "event": "started", "count": req.paths.len(), "to": "txt" }));
+                    let mut completed = Vec::new();
+                    for p in &req.paths {
+                        match run_subtitle_txt(p) {
+                            Ok((receipt, savings_pct)) => completed.push(json!({ "receipt": receipt, "savings_pct": savings_pct })),
+                            Err(e) => {
+                                emit_json(&out, json!({ "id": req.id, "event": "failed", "stage": "sub_txt", "detail": e.to_string() }));
                                 return;
                             }
                         }

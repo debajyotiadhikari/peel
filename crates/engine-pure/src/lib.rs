@@ -363,6 +363,137 @@ fn targz_to_tar(src: &Path, dst: &Path) -> Result<(), ConversionError> {
     Ok(())
 }
 
+const MAX_EXTRACT_BYTES: u64 = 16 * 1024 * 1024 * 1024; // 16 GiB archive bomb cap
+
+/// Safely extract a ZIP, TAR, or TAR.GZ archive into `dst_dir`.
+/// Guards against ZipSlip traversal, backslashes, symlinks/hardlinks, and decompression bombs.
+pub fn extract_archive(src: &Path, dst_dir: &Path, format: Format) -> Result<usize, ConversionError> {
+    std::fs::create_dir_all(dst_dir)?;
+    let mut total_written: u64 = 0;
+    let mut files_extracted: usize = 0;
+
+    let copy_capped = |reader: &mut dyn Read, target: &Path, budget: &mut u64| -> Result<(), ConversionError> {
+        if let Some(parent) = target.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let mut out = File::create(target)?;
+        let limit = MAX_EXTRACT_BYTES.saturating_sub(*budget);
+        let written = std::io::copy(&mut reader.take(limit.saturating_add(1)), &mut out)?;
+        if written > limit {
+            let _ = std::fs::remove_file(target);
+            return Err(ConversionError::EngineFailed {
+                engine: "pure-extract",
+                detail: "archive exceeded 16 GiB safety limit".into(),
+            });
+        }
+        *budget = budget.saturating_add(written);
+        Ok(())
+    };
+
+    match format {
+        Format::Zip => {
+            let in_file = File::open(src)?;
+            let mut zip = ZipArchive::new(in_file).map_err(|e| ConversionError::EngineFailed {
+                engine: "pure-extract",
+                detail: e.to_string(),
+            })?;
+            for i in 0..zip.len() {
+                let mut entry = zip.by_index(i).map_err(|e| ConversionError::EngineFailed {
+                    engine: "pure-extract",
+                    detail: e.to_string(),
+                })?;
+                if entry.unix_mode().is_some_and(|m| (m & 0o170000) == 0o120000) {
+                    return Err(ConversionError::UnsafeArchivePath(entry.name().to_string()));
+                }
+                let rel = validate_safe_rel_path(entry.name())?;
+                if rel.as_os_str().is_empty() {
+                    continue;
+                }
+                let out_path = dst_dir.join(&rel);
+                if entry.is_dir() {
+                    std::fs::create_dir_all(&out_path)?;
+                } else {
+                    copy_capped(&mut entry, &out_path, &mut total_written)?;
+                    files_extracted += 1;
+                }
+            }
+        }
+        Format::Tar | Format::TarGz => {
+            let in_file = File::open(src)?;
+            let reader: Box<dyn Read> = if format == Format::TarGz {
+                Box::new(GzDecoder::new(in_file))
+            } else {
+                Box::new(in_file)
+            };
+            let mut tar = Archive::new(reader);
+            for entry in tar.entries()? {
+                let mut entry = entry?;
+                let et = entry.header().entry_type();
+                if et.is_symlink() || et.is_hard_link() {
+                    return Err(ConversionError::UnsafeArchivePath(
+                        entry.path()?.to_string_lossy().to_string(),
+                    ));
+                }
+                let raw = entry.path()?.to_string_lossy().to_string();
+                let rel = validate_safe_rel_path(&raw)?;
+                if rel.as_os_str().is_empty() {
+                    continue;
+                }
+                let out_path = dst_dir.join(&rel);
+                if et.is_dir() {
+                    std::fs::create_dir_all(&out_path)?;
+                } else {
+                    copy_capped(&mut entry, &out_path, &mut total_written)?;
+                    files_extracted += 1;
+                }
+            }
+        }
+        other => {
+            return Err(ConversionError::EngineFailed {
+                engine: "pure-extract",
+                detail: format!("unsupported archive format: {other:?}"),
+            });
+        }
+    }
+
+    Ok(files_extracted)
+}
+
+/// Extract plain spoken dialogue text from SRT or VTT subtitle files.
+pub fn subtitle_to_txt(src: &Path, dst: &Path) -> Result<(), ConversionError> {
+    let raw = std::fs::read_to_string(src)?;
+    let normalized = raw.trim_start_matches('\u{feff}').replace("\r\n", "\n");
+    let mut paragraphs = Vec::new();
+
+    for lines in split_subtitle_blocks(&normalized) {
+        let first = lines.first().map(|s| s.trim()).unwrap_or("");
+        if first.starts_with("WEBVTT") || first.starts_with("STYLE") || first.starts_with("REGION") {
+            continue;
+        }
+        if first.starts_with("NOTE") && !lines.iter().any(|l| l.contains("-->")) {
+            continue;
+        }
+        let Some(idx) = lines.iter().position(|l| l.contains("-->")) else {
+            continue;
+        };
+        let text_lines: Vec<&str> = lines[idx + 1..]
+            .iter()
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())
+            .collect();
+        if !text_lines.is_empty() {
+            paragraphs.push(text_lines.join(" "));
+        }
+    }
+
+    let mut out = paragraphs.join("\n\n");
+    if !out.is_empty() {
+        out.push('\n');
+    }
+    std::fs::write(dst, out)?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -384,5 +515,53 @@ mod tests {
         assert!(validate_safe_rel_path("/abs/path").is_err());
         assert!(validate_safe_rel_path("dir\\evil").is_err());
         assert!(validate_safe_rel_path("ok/nested/file.txt").is_ok());
+    }
+
+    fn temp_test_dir(tag: &str) -> PathBuf {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("peel-{tag}-{}-{nanos}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn extracts_zip_and_blocks_zip_slip() {
+        let dir = temp_test_dir("ext");
+        let good_zip = dir.join("good.zip");
+        {
+            let f = File::create(&good_zip).unwrap();
+            let mut z = ZipWriter::new(f);
+            z.start_file("hello.txt", SimpleFileOptions::default()).unwrap();
+            z.write_all(b"world").unwrap();
+            z.finish().unwrap();
+        }
+        let out = dir.join("out");
+        assert_eq!(extract_archive(&good_zip, &out, Format::Zip).unwrap(), 1);
+        assert_eq!(std::fs::read_to_string(out.join("hello.txt")).unwrap(), "world");
+
+        let bad_zip = dir.join("bad.zip");
+        {
+            let f = File::create(&bad_zip).unwrap();
+            let mut z = ZipWriter::new(f);
+            z.start_file("../escape.txt", SimpleFileOptions::default()).unwrap();
+            z.write_all(b"nope").unwrap();
+            z.finish().unwrap();
+        }
+        assert!(extract_archive(&bad_zip, &dir.join("out2"), Format::Zip).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn strips_subtitle_cues_to_plain_text() {
+        let dir = temp_test_dir("sub");
+        let vtt = dir.join("sample.vtt");
+        let txt = dir.join("sample.txt");
+        std::fs::write(&vtt, "WEBVTT\n\nNOTE ignore me\n\n00:00:01.000 --> 00:00:02.500\nHello world\n\n00:00:03.000 --> 00:00:04.000\nSecond line\n").unwrap();
+        subtitle_to_txt(&vtt, &txt).unwrap();
+        assert_eq!(std::fs::read_to_string(&txt).unwrap(), "Hello world\n\nSecond line\n");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

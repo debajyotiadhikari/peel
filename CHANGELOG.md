@@ -2,6 +2,19 @@
 
 All notable changes to Peel are documented here (Keep a Changelog format).
 
+## [2.0.0] - 2026-12-25
+### Added
+- **Liquid Glass Hollow-Donut Wheel (`PeelDesignTokens.swift` + `PeelWheelView.swift`)** — rounded-corner annular petals with parallel `4.6pt` gutters, calm neutral frosted glass at rest, single Solar Tangerine (`#FF5E1A`) hover highlight, pure SF Pro Rounded typography on format petals, unique monochrome SF Symbols per tool/action, and a **clickable bottom mode dock** (`⇧ Convert` / `⌘ Tools` / `⌃ Actions`).
+- **Real Edge-Docked Float Shelf (`PeelFloatShelf.swift`)** — stacked thumbnails, native macOS `Space` Quick Look (`QLPreviewPanel`), and drag-straight-out to any app.
+- **Tangerine-Parity Actions & Tools:** `COPY`, `MOVE…`, configurable **Terminal App** (`Terminal`, `iTerm`, `Ghostty`, `Warp`, `Kitty`), optional **Replace Original → Trash** (recoverable), **Extract Archive** (ZipSlip/symlink/16 GiB bomb safe), **Mute Video** (lossless `-c:v copy -an`), and **Subtitle → Plain TXT**.
+- **Upgraded Shrink Studio:** live QuickLook preview thumbnail with before/after pill, `%` ↔ `Target Size (MB)` toggle, `AV1` codec selector, and `onCancel` restore back to the wheel.
+- **Offscreen 2× Preview Harness:** `PeelApp --render-v2-previews <outDir>`.
+### Fixed
+- **Fixed clicking "DROP FILE" closing the wheel** — now opens `NSOpenPanel` and loads selected files directly into the wheel.
+- **Fixed `Esc` failing to dismiss** — registers a **scoped Carbon `kVK_Escape` hotkey** while the wheel is visible (zero Accessibility permission required, never steals `Esc` from other apps).
+- Removed dead dark circle slab on overflow fan-outs, removed accidental global `Option` preset monitor, disabled `isMovableByWindowBackground` on the radial wheel, and made `NSGlassEffectView` runtime-looked-up so `macos-15` CI builds cleanly.
+- Zero compiler warnings across Rust and Swift 6.
+
 ## [1.1.0] - 2026-12-25
 ### Added
 - **Target-% Shrink Sheet (`PeelShrinkSheet.swift`)** — choose `10%–95%` target size (or quick chips `10/25/50/70/90%`), video codec (`H.265`, `AV1`, `WebM`, `H.264`), max resolution cap, honest quality-hit preview, and explicit PDF rasterization notice.

@@ -150,11 +150,24 @@ final class PeelIPCClient: @unchecked Sendable {
         send(["cmd": "convert", "paths": paths, "to": to, "preset": preset.rawValue])
     }
 
-    func shrink(paths: [String], targetPct: Int, codec: String?, maxHeight: Int?) -> UInt64 {
+    func shrink(paths: [String], targetPct: Int, targetBytes: Int64?, codec: String?, maxHeight: Int?) -> UInt64 {
         var payload: [String: Any] = ["cmd": "shrink", "paths": paths, "target_pct": targetPct]
+        if let targetBytes { payload["target_bytes"] = targetBytes }
         if let codec { payload["codec"] = codec }
         if let maxHeight { payload["max_height"] = maxHeight }
         return send(payload)
+    }
+
+    func mute(paths: [String]) -> UInt64 {
+        send(["cmd": "mute", "paths": paths])
+    }
+
+    func extract(paths: [String]) -> UInt64 {
+        send(["cmd": "extract", "paths": paths])
+    }
+
+    func subtitleTxt(paths: [String]) -> UInt64 {
+        send(["cmd": "sub_txt", "paths": paths])
     }
 
     func compress(paths: [String], preset: PeelPreset) -> UInt64 {

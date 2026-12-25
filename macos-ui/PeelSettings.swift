@@ -25,9 +25,11 @@ final class PeelSettings: Codable {
     var dragDwellMs: Double = 90.0
     var typeToFilterEnabled: Bool = true
 
-    var defaultPreset: String = "balanced" // "max" | "balanced" | "compact"
+    var defaultPreset: String = "balanced" // "max" | "balanced" | "compact" | "tiny"
     var showDescriptions: Bool = true
     var keepOriginal: Bool = true
+    var replaceOriginalTrash: Bool = false
+    var terminalApp: String = "Terminal"   // "Terminal" | "iTerm" | "Ghostty" | "Warp" | "Kitty"
 
     // User-customizable primary ring pinned formats per family
     var pinnedImages: [String] = ["jpg", "png", "webp", "heic", "tiff", "pdf"]
@@ -41,6 +43,7 @@ final class PeelSettings: Codable {
         case launchAtLogin, appearance, accent, soundEnabled, toastDurationSecs
         case shiftConvertEnabled, cmdToolsEnabled, ctrlActionsEnabled, globalHotkeyEnabled
         case dragDwellMs, typeToFilterEnabled, defaultPreset, showDescriptions, keepOriginal
+        case replaceOriginalTrash, terminalApp
         case pinnedImages, pinnedVideos, pinnedAudios, pinnedDocuments
     }
 
@@ -82,6 +85,8 @@ final class PeelSettings: Codable {
         defaultPreset = fresh.defaultPreset
         showDescriptions = fresh.showDescriptions
         keepOriginal = fresh.keepOriginal
+        replaceOriginalTrash = fresh.replaceOriginalTrash
+        terminalApp = fresh.terminalApp
         pinnedImages = fresh.pinnedImages
         pinnedVideos = fresh.pinnedVideos
         pinnedAudios = fresh.pinnedAudios
@@ -265,8 +270,17 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate {
         let soundCB = makeCheck("Play subtle native sound cues", x: 160, y: 150, on: settings.soundEnabled, action: #selector(toggleSound(_:)))
         let descCB  = makeCheck("Show format descriptions inside wheel hub", x: 160, y: 120, on: settings.showDescriptions, action: #selector(toggleDesc(_:)))
         let typeCB  = makeCheck("Enable Type-to-Peel keyboard filter", x: 160, y: 90, on: settings.typeToFilterEnabled, action: #selector(toggleTypeFilter(_:)))
-        let keepCB  = makeCheck("Always keep original files untouched (safe default)", x: 160, y: 60, on: settings.keepOriginal, action: #selector(toggleKeepOrig(_:)))
+        let keepCB  = makeCheck("Move original to Trash after verified save (recoverable)", x: 140, y: 66, on: settings.replaceOriginalTrash, action: #selector(toggleReplaceTrash(_:)))
         [loginCB, soundCB, descCB, typeCB, keepCB].forEach { v.addSubview($0) }
+
+        v.addSubview(makeLabel("Terminal App:", x: 40, y: 30))
+        let termPop = NSPopUpButton(frame: NSRect(x: 222, y: 27, width: 190, height: 26))
+        let terms = ["Terminal", "iTerm", "Ghostty", "Warp", "Kitty"]
+        termPop.addItems(withTitles: terms)
+        termPop.selectItem(at: terms.firstIndex(of: settings.terminalApp) ?? 0)
+        termPop.target = self
+        termPop.action = #selector(changeTerminal(_:))
+        v.addSubview(termPop)
 
         return v
     }
@@ -385,7 +399,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate {
         iconView.image = NSApp.applicationIconImage
         v.addSubview(iconView)
 
-        v.addSubview(makeLabel("Peel  v1.1.0", x: 100, y: 226, w: 340, align: .center, bold: true))
+        v.addSubview(makeLabel("Peel  v2.0.0", x: 100, y: 226, w: 340, align: .center, bold: true))
         v.addSubview(makeLabel("100% local, zero-trust file converter for macOS (MIT License)", x: 60, y: 202, w: 420, align: .center, muted: true))
 
         let ghBtn = NSButton(title: "Open GitHub Repository", target: self, action: #selector(openGitHub))
@@ -433,6 +447,12 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate {
     @objc private func toggleDesc(_ s: NSButton) { settings.showDescriptions = (s.state == .on); settings.save() }
     @objc private func toggleTypeFilter(_ s: NSButton) { settings.typeToFilterEnabled = (s.state == .on); settings.save() }
     @objc private func toggleKeepOrig(_ s: NSButton) { settings.keepOriginal = (s.state == .on); settings.save() }
+    @objc private func toggleReplaceTrash(_ s: NSButton) { settings.replaceOriginalTrash = (s.state == .on); settings.save() }
+    @objc private func changeTerminal(_ s: NSPopUpButton) {
+        let terms = ["Terminal", "iTerm", "Ghostty", "Warp", "Kitty"]
+        settings.terminalApp = terms[min(terms.count - 1, max(0, s.indexOfSelectedItem))]
+        settings.save()
+    }
     @objc private func toggleHotkey(_ s: NSButton) { settings.globalHotkeyEnabled = (s.state == .on); settings.save() }
     @objc private func toggleShift(_ s: NSButton) { settings.shiftConvertEnabled = (s.state == .on); settings.save() }
     @objc private func toggleCmd(_ s: NSButton) { settings.cmdToolsEnabled = (s.state == .on); settings.save() }

@@ -500,36 +500,39 @@ where
             None => "scale=trunc(iw/2)*2:trunc(ih/2)*2".to_string(),
         };
 
-        let (vcodec, extra_tag) = match codec {
-            Format::H265 => ("libx265", Some("hvc1")),
-            Format::Webm => ("libvpx-vp9", None),
-            _ => ("libx264", None),
+        let (vcodec, extra_tag, supports_two_pass) = match codec {
+            Format::H265 => ("libx265", Some("hvc1"), true),
+            Format::Av1 => ("libsvtav1", None, false),
+            Format::Webm => ("libvpx-vp9", None, true),
+            _ => ("libx264", None, true),
         };
 
-        // Pass 1
-        if registry.is_some_and(|r| r.is_cancelled()) {
-            return Err(ConversionError::EngineFailed { engine: "ffmpeg", detail: "cancelled".into() });
+        if supports_two_pass {
+            // Pass 1
+            if registry.is_some_and(|r| r.is_cancelled()) {
+                return Err(ConversionError::EngineFailed { engine: "ffmpeg", detail: "cancelled".into() });
+            }
+            let mut p1 = base_ffmpeg_cmd(src);
+            p1.arg("-map").arg("0:v:0")
+                .arg("-vf").arg(&vf)
+                .arg("-c:v").arg(vcodec)
+                .arg("-b:v").arg(format!("{}k", video_kbps.round() as u64))
+                .arg("-pix_fmt").arg("yuv420p")
+                .arg("-pass").arg("1")
+                .arg("-passlogfile").arg(&pass_prefix)
+                .arg("-an")
+                .arg("-f").arg("null")
+                .arg("/dev/null");
+            run_ffmpeg_spawn(p1, duration, registry, &mut |ev| {
+                cb(ProgressEvent {
+                    percent: prog_base + (ev.percent / 100.0) * (prog_span * 0.45),
+                    speed: ev.speed,
+                    eta_secs: ev.eta_secs,
+                });
+            })?;
         }
-        let mut p1 = base_ffmpeg_cmd(src);
-        p1.arg("-map").arg("0:v:0")
-            .arg("-vf").arg(&vf)
-            .arg("-c:v").arg(vcodec)
-            .arg("-b:v").arg(format!("{}k", video_kbps.round() as u64))
-            .arg("-pix_fmt").arg("yuv420p")
-            .arg("-pass").arg("1")
-            .arg("-passlogfile").arg(&pass_prefix)
-            .arg("-an")
-            .arg("-f").arg("null")
-            .arg("/dev/null");
-        run_ffmpeg_spawn(p1, duration, registry, &mut |ev| {
-            cb(ProgressEvent {
-                percent: prog_base + (ev.percent / 100.0) * (prog_span * 0.45),
-                speed: ev.speed,
-                eta_secs: ev.eta_secs,
-            });
-        })?;
 
-        // Pass 2
+        // Final encode pass (Pass 2 for 2-pass codecs, single ABR pass for SVT-AV1)
         if registry.is_some_and(|r| r.is_cancelled()) {
             return Err(ConversionError::EngineFailed { engine: "ffmpeg", detail: "cancelled".into() });
         }
@@ -538,9 +541,12 @@ where
         p2.arg("-vf").arg(&vf)
             .arg("-c:v").arg(vcodec)
             .arg("-b:v").arg(format!("{}k", video_kbps.round() as u64))
-            .arg("-pix_fmt").arg("yuv420p")
-            .arg("-pass").arg("2")
-            .arg("-passlogfile").arg(&pass_prefix);
+            .arg("-pix_fmt").arg("yuv420p");
+        if supports_two_pass {
+            p2.arg("-pass").arg("2").arg("-passlogfile").arg(&pass_prefix);
+        } else {
+            p2.arg("-preset").arg("6");
+        }
         if let Some(tag) = extra_tag {
             p2.arg("-tag:v").arg(tag);
         }
@@ -555,9 +561,11 @@ where
             }
         }
         p2.arg(safe_path_arg(dst));
+        let p2_offset = if supports_two_pass { prog_span * 0.45 } else { 0.0 };
+        let p2_weight = if supports_two_pass { prog_span * 0.55 } else { prog_span };
         run_ffmpeg_spawn(p2, duration, registry, &mut |ev| {
             cb(ProgressEvent {
-                percent: prog_base + prog_span * 0.45 + (ev.percent / 100.0) * (prog_span * 0.55),
+                percent: prog_base + p2_offset + (ev.percent / 100.0) * p2_weight,
                 speed: ev.speed,
                 eta_secs: ev.eta_secs,
             });
@@ -575,6 +583,36 @@ where
     }
 
     verify_media_output(&src_info, dst, codec)
+}
+
+/// Lossless audio removal (stream-copies video track with zero re-encoding).
+pub fn mute_video<F>(
+    src: &Path,
+    dst: &Path,
+    target_format: Format,
+    registry: Option<&ProcessRegistry>,
+    mut on_progress: F,
+) -> Result<(), ConversionError>
+where
+    F: FnMut(ProgressEvent),
+{
+    let src_info = probe_media(src)?;
+    if !src_info.has_video {
+        return Err(ConversionError::EngineFailed {
+            engine: "ffmpeg",
+            detail: "input file contains no video stream".into(),
+        });
+    }
+    let mut cmd = base_ffmpeg_cmd(src);
+    cmd.arg("-map").arg("0:v:0")
+        .arg("-c:v").arg("copy")
+        .arg("-an");
+    if matches!(target_format, Format::Mp4 | Format::Mov | Format::M4v | Format::H265 | Format::Av1) {
+        cmd.arg("-movflags").arg("+faststart");
+    }
+    cmd.arg(safe_path_arg(dst));
+    run_ffmpeg_spawn(cmd, src_info.duration_secs.unwrap_or(0.0), registry, &mut on_progress)?;
+    verify_media_output(&src_info, dst, target_format)
 }
 
 fn base_ffmpeg_cmd(src: &Path) -> Command {

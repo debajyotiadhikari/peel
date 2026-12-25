@@ -1,7 +1,8 @@
 import AppKit
-import QuickLookThumbnailing
+import CoreGraphics
+import Foundation
 
-// MARK: - Native macOS Liquid Glass Dual-Ring Radial Wheel
+// MARK: - Peel v2.0 Liquid Glass Hollow-Donut Radial Wheel
 
 enum WheelVisualState: Equatable {
     case idle
@@ -13,12 +14,11 @@ enum WheelVisualState: Equatable {
     case failed(message: String)
 }
 
-/// Transparent overlay canvas that always renders above the glass surface.
-private final class WheelCanvasView: NSView {
+private final class WheelOverlayCanvas: NSView {
     weak var owner: PeelWheelView?
     override var isOpaque: Bool { false }
     override func draw(_ dirtyRect: NSRect) {
-        owner?.drawOverlay(in: bounds)
+        owner?.drawWheel(in: bounds)
     }
 }
 
@@ -26,206 +26,358 @@ final class PeelWheelView: NSView {
     var mode: WheelMode = .convert { didSet { canvasView.needsDisplay = true } }
     var themeMode: PeelThemeMode = .matchSystem { didSet { applyAppearance(); canvasView.needsDisplay = true } }
     var preset: PeelPreset = .balanced { didSet { canvasView.needsDisplay = true } }
+    var showModeDock: Bool = true { didSet { canvasView.needsDisplay = true } }
+    var isDragSession: Bool = false { didSet { canvasView.needsDisplay = true } }
+
     var primaryItems: [WheelItem] = [] {
         didSet {
             expandedGroupID = nil
             hoveredItemID = nil
-            updateGlassGeometry()
+            rebuildGlassMask()
             triggerBloom()
         }
     }
     var visualState: WheelVisualState = .idle {
         didSet { handleStateTransition(from: oldValue, to: visualState) }
     }
-    var sourceLabel: String = "DROP" { didSet { canvasView.needsDisplay = true } }
-    var sourceSublabel: String = "any file" { didSet { canvasView.needsDisplay = true } }
+    var sourceLabel: String = "Drop files" { didSet { canvasView.needsDisplay = true } }
+    var sourceSublabel: String = "or click to browse" { didSet { canvasView.needsDisplay = true } }
     var thumbnail: NSImage? { didSet { canvasView.needsDisplay = true } }
-
-    func snapAnimationsForRender() {
-        bloomProgress = 1.0
-        fanProgress = expandedGroupID != nil ? 1.0 : 0.0
-        displayedProgress = targetProgress
-        burstProgress = 0.45
-        updateGlassGeometry()
-        canvasView.needsDisplay = true
-    }
-
-    func setDebugPreview(hoverID: String?, expandedGroup: String?) {
-        hoveredItemID = hoverID
-        expandedGroupID = expandedGroup
-        if let id = hoverID, let item = allVisibleItems().first(where: { $0.id == id }) {
-            liftMap[id] = 1.0
-            selectedAccentColor = item.family.accentColor
-        }
-        snapAnimationsForRender()
-    }
 
     // Callbacks
     var onDragEnteredFiles: (([URL]) -> Void)?
     var onDropExecute: ((WheelItem, [URL]) -> Void)?
     var onClickExecute: ((WheelItem) -> Void)?
+    var onBrowseRequested: (() -> Void)?
+    var onModeSwitchRequested: ((WheelMode) -> Void)?
     var onCancelRequested: (() -> Void)?
     var onCloseRequested: (() -> Void)?
     var onHaptic: ((NSHapticFeedbackManager.FeedbackPattern) -> Void)?
 
-    // Geometry (500 x 524 transparent HUD canvas)
-    private let hubRadius: CGFloat = 56
-    private let primaryInner: CGFloat = 62
-    private let primaryOuter: CGFloat = 144
-    private let secondaryInner: CGFloat = 152
-    private let secondaryOuter: CGFloat = 216
-
     // Interactive state
     private var hoveredItemID: String?
+    private var hoveredHub = false
+    private var hoveredDockMode: WheelMode?
+    private var hoveredEscChip = false
     private var expandedGroupID: String?
     private var pendingGroupID: String?
     private var groupOpenTimer: Timer?
     private var groupCloseTimer: Timer?
-    private var cursorAngleRad: CGFloat?
     private var isDragHighlighted = false
     private var activeDragURLs: [URL] = []
-    private var selectedAccentColor: NSColor = PeelFamily.image.accentColor
 
-    // Smooth animation state (60Hz timer only while animating)
+    // Animation state (60Hz only while moving — 0.0% idle CPU!)
     private var animTimer: Timer?
     private var bloomProgress: CGFloat = 1.0
-    private var fanProgress: CGFloat = 0
-    private var displayedProgress: CGFloat = 0
-    private var targetProgress: CGFloat = 0
-    private var pulsePhase: CGFloat = 0
-    private var burstProgress: CGFloat = 0
-    private var shakeTime: CGFloat = 0
+    private var fanProgress: CGFloat = 0.0
+    private var displayedProgress: CGFloat = 0.0
+    private var targetProgress: CGFloat = 0.0
+    private var pulsePhase: CGFloat = 0.0
+    private var burstProgress: CGFloat = 0.0
+    private var shakeTime: CGFloat = 0.0
     private var liftMap: [String: CGFloat] = [:]
     private var trackingArea: NSTrackingArea?
 
-    // Native Liquid Glass view (macOS 26/27 `NSGlassEffectView`) with clean fallback for macOS 13–15
-    private var glassHost: NSView!
-    private var fallbackEffect: NSVisualEffectView?
-    private let canvasView = WheelCanvasView()
-    private let closeButton = NSButton()
+    // Real behind-window blur masked strictly to the individual hollow-donut petals!
+    private var backdropBlur: NSVisualEffectView!
+    private let canvasView = WheelOverlayCanvas()
+    private var dockHitRects: [(mode: WheelMode, rect: NSRect)] = []
+    private var escHitRect: NSRect = .zero
+    private var hubPillRect: NSRect = .zero
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         wantsLayer = true
         layer?.backgroundColor = NSColor.clear.cgColor
 
-        if #available(macOS 26.0, *) {
-            let g = NSGlassEffectView(frame: .zero)
-            g.style = .clear
-            if #available(macOS 27.0, *) {
-                g.effectIsInteractive = true
-            }
-            addSubview(g)
-            glassHost = g
-        } else {
-            let v = NSVisualEffectView(frame: .zero)
-            v.blendingMode = .behindWindow
-            v.state = .active
-            v.wantsLayer = true
-            addSubview(v)
-            glassHost = v
-            fallbackEffect = v
-        }
+        // Behind-window blur strictly masked to petal shapes — center hole & outer space are 100% transparent!
+        backdropBlur = NSVisualEffectView(frame: bounds)
+        backdropBlur.autoresizingMask = [.width, .height]
+        backdropBlur.blendingMode = .behindWindow
+        backdropBlur.state = .active
+        backdropBlur.wantsLayer = true
+        addSubview(backdropBlur)
 
-        // Canvas strictly ABOVE glassHost (never hidden behind blur!)
         canvasView.frame = bounds
         canvasView.autoresizingMask = [.width, .height]
         canvasView.owner = self
         canvasView.wantsLayer = true
         canvasView.layer?.backgroundColor = NSColor.clear.cgColor
-        addSubview(canvasView, positioned: .above, relativeTo: glassHost)
+        addSubview(canvasView, positioned: .above, relativeTo: backdropBlur)
 
-        // Subtle floating circular close (`×`) button on top-right outside lens
-        closeButton.isBordered = false
-        closeButton.title = ""
-        closeButton.image = NSImage(systemSymbolName: "xmark", accessibilityDescription: "Close")
-        closeButton.imagePosition = .imageOnly
-        closeButton.contentTintColor = .labelColor
-        closeButton.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 10.5, weight: .bold)
-        closeButton.target = self
-        closeButton.action = #selector(closeClicked)
-        closeButton.wantsLayer = true
-        closeButton.layer?.cornerRadius = 13
-        closeButton.layer?.borderWidth = 0.75
-        addSubview(closeButton, positioned: .above, relativeTo: canvasView)
-
-        updateGlassGeometry()
         applyAppearance()
+        rebuildGlassMask()
         registerForDraggedTypes([.fileURL])
     }
 
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
-    }
-
-    @objc private func closeClicked() {
-        onCloseRequested?()
-    }
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     override func layout() {
         super.layout()
+        backdropBlur.frame = bounds
         canvasView.frame = bounds
-        updateGlassGeometry()
-    }
-
-    private func wheelCenter() -> NSPoint {
-        NSPoint(x: bounds.midX, y: bounds.midY - 8)
-    }
-
-    private func glassRadius() -> CGFloat {
-        switch visualState {
-        case .converting, .verifying, .success:
-            return hubRadius + 30
-        default:
-            return expandedGroupID != nil ? secondaryOuter + 14 : primaryOuter + 16
-        }
+        rebuildGlassMask()
     }
 
     private func isDark() -> Bool {
         PeelTheme.isDarkAppearance(mode: themeMode)
     }
 
+    private func wheelCenter() -> CGPoint {
+        CGPoint(x: bounds.midX, y: bounds.midY + 20)
+    }
+
     private func applyAppearance() {
         let dark = isDark()
-        let app = NSAppearance(named: dark ? .darkAqua : .aqua)
-        if #available(macOS 26.0, *), let g = glassHost as? NSGlassEffectView {
-            g.appearance = app
-            g.style = dark ? .clear : .regular
-            g.tintColor = dark
-                ? NSColor(srgbRed: 0.08, green: 0.09, blue: 0.12, alpha: 0.28)
-                : NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.34)
-        } else if let v = fallbackEffect {
-            v.appearance = app
-            v.material = dark ? .hudWindow : .popover
-        }
-
-        closeButton.contentTintColor = dark ? .white.withAlphaComponent(0.85) : .black.withAlphaComponent(0.75)
-        closeButton.layer?.backgroundColor = (dark ? NSColor.black.withAlphaComponent(0.45) : NSColor.white.withAlphaComponent(0.72)).cgColor
-        closeButton.layer?.borderColor = (dark ? NSColor.white.withAlphaComponent(0.26) : NSColor.black.withAlphaComponent(0.14)).cgColor
+        backdropBlur.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        backdropBlur.material = dark ? .hudWindow : .popover
     }
 
-    private func updateGlassGeometry() {
-        let r = glassRadius()
-        let c = wheelCenter()
-        let glassFrame = NSRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2)
-        glassHost.frame = glassFrame
+    // MARK: - Preview / Snapshot Support
 
-        if #available(macOS 26.0, *), let g = glassHost as? NSGlassEffectView {
-            g.cornerRadius = r
-        } else if let v = fallbackEffect {
-            let maskImg = NSImage(size: glassFrame.size, flipped: false) { rect in
-                NSColor.black.setFill()
-                NSBezierPath(ovalIn: rect).fill()
-                return true
+    func snapAnimationsForRender() {
+        bloomProgress = 1.0
+        fanProgress = expandedGroupID != nil ? 1.0 : 0.0
+        displayedProgress = targetProgress
+        burstProgress = 0.5
+        rebuildGlassMask()
+        canvasView.needsDisplay = true
+    }
+
+    func setPreviewState(hoverID: String?, expandedGroup: String? = nil) {
+        hoveredItemID = hoverID
+        expandedGroupID = expandedGroup
+        if let id = hoverID { liftMap[id] = 1.0 }
+        snapAnimationsForRender()
+    }
+
+    // MARK: - Arc Slots
+
+    private struct ArcSlot {
+        let item: WheelItem
+        let startRad: CGFloat
+        let endRad: CGFloat
+        let innerR: CGFloat
+        let outerR: CGFloat
+        let isSecondary: Bool
+    }
+
+    private struct PreviewPetal {
+        let label: String
+        let startRad: CGFloat
+        let endRad: CGFloat
+    }
+
+    private func emptyPreviewPetals() -> [PreviewPetal] {
+        let labels = ["PNG", "WEBP", "HEIC", "MP4", "MP3", "PDF"]
+        let step = (CGFloat.pi * 2.0) / CGFloat(labels.count)
+        return labels.enumerated().map { idx, lbl in
+            let s = CGFloat.pi / 2.0 - CGFloat(idx) * step
+            return PreviewPetal(label: lbl, startRad: s, endRad: s - step)
+        }
+    }
+
+    private func primarySlots() -> [ArcSlot] {
+        guard !primaryItems.isEmpty else { return [] }
+        let step = (CGFloat.pi * 2.0) / CGFloat(primaryItems.count)
+        // Center top petal nicely at 12 o'clock (just like the mockup!)
+        let offset = CGFloat.pi / 2.0 + step / 2.0
+        return primaryItems.enumerated().map { idx, item in
+            let s = offset - CGFloat(idx) * step
+            return ArcSlot(
+                item: item,
+                startRad: s,
+                endRad: s - step,
+                innerR: PeelTokens.innerRadius,
+                outerR: PeelTokens.outerRadius,
+                isSecondary: false
+            )
+        }
+    }
+
+    private func secondarySlots(for parentID: String) -> [ArcSlot] {
+        guard let parent = primarySlots().first(where: { $0.item.id == parentID }),
+              !parent.item.children.isEmpty else { return [] }
+        let children = parent.item.children
+        let mid = (parent.startRad + parent.endRad) / 2.0
+        let arcEach: CGFloat = 0.44 // ~25.2 deg per child petal
+        let total = min(CGFloat.pi * 1.15, CGFloat(children.count) * arcEach)
+        let startBase = mid + total / 2.0
+        let step = total / CGFloat(children.count)
+        return children.enumerated().map { idx, child in
+            let s = startBase - CGFloat(idx) * step
+            return ArcSlot(
+                item: child,
+                startRad: s,
+                endRad: s - step,
+                innerR: PeelTokens.secondaryInnerRadius,
+                outerR: PeelTokens.secondaryOuterRadius,
+                isSecondary: true
+            )
+        }
+    }
+
+    /// Mask the real macOS behind-window blur strictly to our active rounded petals (hollow center + clean gutters!).
+    private func rebuildGlassMask() {
+        guard bounds.width > 0 && bounds.height > 0 else { return }
+        let center = wheelCenter()
+        let img = NSImage(size: bounds.size, flipped: false) { _ in
+            guard let ctx = NSGraphicsContext.current?.cgContext else { return false }
+            ctx.setFillColor(NSColor.black.cgColor)
+
+            switch self.visualState {
+            case .converting, .verifying, .success, .failed:
+                // Match progress pill radius exactly (no double halo edge!)
+                let r: CGFloat = 54
+                ctx.fillEllipse(in: CGRect(x: center.x - r, y: center.y - r, width: r * 2, height: r * 2))
+            default:
+                if self.primaryItems.isEmpty {
+                    for p in self.emptyPreviewPetals() {
+                        let path = PeelGeometry.roundedPetalPath(
+                            center: center,
+                            innerR: PeelTokens.innerRadius,
+                            outerR: PeelTokens.outerRadius,
+                            startRad: p.startRad,
+                            endRad: p.endRad
+                        )
+                        ctx.addPath(path)
+                        ctx.fillPath()
+                    }
+                } else {
+                    for s in self.primarySlots() {
+                        let path = PeelGeometry.roundedPetalPath(
+                            center: center,
+                            innerR: s.innerR,
+                            outerR: s.outerR,
+                            startRad: s.startRad,
+                            endRad: s.endRad
+                        )
+                        ctx.addPath(path)
+                        ctx.fillPath()
+                    }
+                    if let gid = self.expandedGroupID, self.fanProgress > 0.05 {
+                        for s in self.secondarySlots(for: gid) {
+                            let inR = PeelTokens.outerRadius + (s.innerR - PeelTokens.outerRadius) * self.fanProgress
+                            let outR = PeelTokens.outerRadius + (s.outerR - PeelTokens.outerRadius) * self.fanProgress
+                            let path = PeelGeometry.roundedPetalPath(
+                                center: center,
+                                innerR: inR,
+                                outerR: outR,
+                                startRad: s.startRad,
+                                endRad: s.endRad,
+                                outerCorner: 9,
+                                innerCorner: 6
+                            )
+                            ctx.addPath(path)
+                            ctx.fillPath()
+                        }
+                    }
+                }
             }
-            v.maskImage = maskImg
+            return true
+        }
+        backdropBlur.maskImage = img
+    }
+
+    // MARK: - Animation Engine
+
+    private var reduceMotion: Bool {
+        NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    }
+
+    private func ensureAnimLoop() {
+        guard animTimer == nil else { return }
+        let t = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
+            self?.tick()
+        }
+        RunLoop.main.add(t, forMode: .common)
+        animTimer = t
+    }
+
+    private func stopIfIdle() {
+        let busy: Bool
+        switch visualState {
+        case .probing, .verifying, .converting: busy = true
+        case .success: busy = burstProgress < 0.99
+        case .failed: busy = shakeTime > 0
+        default: busy = false
+        }
+        let liftsDone = liftMap.values.allSatisfy { $0 < 0.01 || $0 > 0.99 }
+        let fanDone = (expandedGroupID != nil && fanProgress > 0.99) || (expandedGroupID == nil && fanProgress < 0.01)
+        if !busy && bloomProgress > 0.99 && liftsDone && fanDone {
+            animTimer?.invalidate()
+            animTimer = nil
+        }
+    }
+
+    private func tick() {
+        let step: CGFloat = reduceMotion ? 1.0 : 0.28
+        bloomProgress += (1.0 - bloomProgress) * step
+        if bloomProgress > 0.995 { bloomProgress = 1.0 }
+
+        let prevFan = fanProgress
+        let fanTarget: CGFloat = expandedGroupID != nil ? 1.0 : 0.0
+        fanProgress += (fanTarget - fanProgress) * (reduceMotion ? 1.0 : 0.26)
+        if abs(fanProgress - fanTarget) < 0.008 { fanProgress = fanTarget }
+        if abs(fanProgress - prevFan) > 0.01 { rebuildGlassMask() }
+
+        for item in allVisibleItems() {
+            let cur = liftMap[item.id] ?? 0
+            let target: CGFloat = (hoveredItemID == item.id || expandedGroupID == item.id) ? 1.0 : 0.0
+            let next = cur + (target - cur) * (reduceMotion ? 1.0 : 0.34)
+            liftMap[item.id] = abs(next - target) < 0.008 ? target : next
         }
 
-        // Position crisp floating `×` button cleanly near upper-right edge of the lens
-        let bx = min(bounds.width - 30, c.x + cos(.pi / 4.0) * (r + 14) - 13)
-        let by = min(bounds.height - 30, c.y + sin(.pi / 4.0) * (r + 14) - 13)
-        closeButton.frame = NSRect(x: bx, y: by, width: 26, height: 26)
+        displayedProgress += (targetProgress - displayedProgress) * 0.20
+        pulsePhase += 0.10
+        if case .success = visualState { burstProgress = min(1.0, burstProgress + 0.05) }
+        if shakeTime > 0 { shakeTime = max(0, shakeTime - 0.05) }
+
+        canvasView.needsDisplay = true
+        stopIfIdle()
     }
+
+    func triggerBloom() {
+        bloomProgress = reduceMotion ? 1.0 : 0.45
+        rebuildGlassMask()
+        ensureAnimLoop()
+        canvasView.needsDisplay = true
+    }
+
+    private func handleStateTransition(from old: WheelVisualState, to new: WheelVisualState) {
+        switch new {
+        case .converting(let pct, _):
+            targetProgress = CGFloat(max(0, min(100, pct))) / 100.0
+        case .verifying:
+            targetProgress = 1.0
+        case .success:
+            burstProgress = 0
+            onHaptic?(.levelChange)
+        case .failed:
+            shakeTime = 1.0
+            onHaptic?(.generic)
+        case .idle, .ready:
+            targetProgress = 0
+            displayedProgress = 0
+            burstProgress = 0
+            shakeTime = 0
+        case .probing:
+            break
+        }
+        rebuildGlassMask()
+        ensureAnimLoop()
+        canvasView.needsDisplay = true
+    }
+
+    private func allVisibleItems() -> [WheelItem] {
+        var list = primaryItems
+        if let gid = expandedGroupID, let parent = primaryItems.first(where: { $0.id == gid }) {
+            list.append(contentsOf: parent.children)
+        }
+        return list
+    }
+
+    // MARK: - Tracking & Hit-Testing
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
@@ -240,191 +392,54 @@ final class PeelWheelView: NSView {
         trackingArea = area
     }
 
-    private var reduceMotion: Bool {
-        NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    private func normalizeAngle(_ rad: CGFloat) -> CGFloat {
+        var a = rad.truncatingRemainder(dividingBy: CGFloat.pi * 2)
+        if a < 0 { a += CGFloat.pi * 2 }
+        return a
     }
 
-    // MARK: - Animation Loop
-
-    private func ensureAnimLoop() {
-        guard animTimer == nil else { return }
-        let t = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
-            self?.tickAnimation()
-        }
-        RunLoop.main.add(t, forMode: .common)
-        animTimer = t
+    private func isRad(_ angle: CGFloat, insideStart s: CGFloat, end e: CGFloat) -> Bool {
+        let a = normalizeAngle(angle)
+        let ns = normalizeAngle(s)
+        let ne = normalizeAngle(e)
+        return ns >= ne ? (a <= ns && a >= ne) : (a <= ns || a >= ne)
     }
 
-    private func stopAnimLoopIfIdle() {
-        let busyState: Bool
-        switch visualState {
-        case .probing, .verifying, .converting: busyState = true
-        case .success: busyState = burstProgress < 0.99
-        case .failed: busyState = shakeTime > 0
-        default: busyState = false
-        }
-        let liftsSettled = liftMap.values.allSatisfy { $0 < 0.01 || $0 > 0.99 }
-        let fanSettled = (expandedGroupID != nil && fanProgress > 0.99) || (expandedGroupID == nil && fanProgress < 0.01)
-        if !busyState && bloomProgress > 0.99 && liftsSettled && fanSettled {
-            animTimer?.invalidate()
-            animTimer = nil
-        }
-    }
+    private func hitTestItem(at pt: NSPoint) -> WheelItem? {
+        guard !primaryItems.isEmpty else { return nil }
+        let c = wheelCenter()
+        let dist = hypot(pt.x - c.x, pt.y - c.y)
+        guard dist >= PeelTokens.innerRadius - 3 else { return nil }
+        let ang = atan2(pt.y - c.y, pt.x - c.x)
 
-    private func tickAnimation() {
-        let step: CGFloat = reduceMotion ? 1.0 : 0.24
-        bloomProgress += (1.0 - bloomProgress) * step
-        if bloomProgress > 0.995 { bloomProgress = 1.0 }
-
-        let fanTarget: CGFloat = expandedGroupID != nil ? 1.0 : 0.0
-        fanProgress += (fanTarget - fanProgress) * (reduceMotion ? 1.0 : 0.24)
-        if abs(fanProgress - fanTarget) < 0.005 { fanProgress = fanTarget }
-
-        for item in allVisibleItems() {
-            let cur = liftMap[item.id] ?? 0
-            let target: CGFloat = (hoveredItemID == item.id || expandedGroupID == item.id) ? 1.0 : 0.0
-            let next = cur + (target - cur) * (reduceMotion ? 1.0 : 0.28)
-            liftMap[item.id] = abs(next - target) < 0.005 ? target : next
-        }
-
-        displayedProgress += (targetProgress - displayedProgress) * 0.18
-        pulsePhase += 0.09
-        if case .success = visualState { burstProgress = min(1.0, burstProgress + 0.045) }
-        if shakeTime > 0 { shakeTime = max(0, shakeTime - 0.045) }
-
-        canvasView.needsDisplay = true
-        stopAnimLoopIfIdle()
-    }
-
-    func triggerBloom() {
-        bloomProgress = reduceMotion ? 1.0 : 0.22
-        ensureAnimLoop()
-        canvasView.needsDisplay = true
-    }
-
-    private func handleStateTransition(from old: WheelVisualState, to new: WheelVisualState) {
-        switch new {
-        case .converting(let pct, _):
-            targetProgress = CGFloat(max(0, min(100, pct))) / 100.0
-            updateGlassGeometry()
-        case .verifying:
-            targetProgress = 1.0
-            updateGlassGeometry()
-        case .success:
-            burstProgress = 0
-            updateGlassGeometry()
-            onHaptic?(.levelChange)
-        case .failed:
-            shakeTime = 1.0
-            updateGlassGeometry()
-            onHaptic?(.generic)
-        case .idle, .ready:
-            targetProgress = 0
-            displayedProgress = 0
-            burstProgress = 0
-            shakeTime = 0
-            updateGlassGeometry()
-        case .probing:
-            updateGlassGeometry()
-        }
-        ensureAnimLoop()
-        canvasView.needsDisplay = true
-    }
-
-    private func allVisibleItems() -> [WheelItem] {
-        var list = primaryItems
-        if let gid = expandedGroupID, let parent = primaryItems.first(where: { $0.id == gid }) {
-            list.append(contentsOf: parent.children)
-        }
-        return list
-    }
-
-    // MARK: - Geometry & Hit-Testing
-
-    private struct ArcSlot {
-        let item: WheelItem
-        let startDeg: CGFloat
-        let endDeg: CGFloat
-        let innerR: CGFloat
-        let outerR: CGFloat
-        let isSecondary: Bool
-    }
-
-    private func primarySlots() -> [ArcSlot] {
-        guard !primaryItems.isEmpty else { return [] }
-        let count = primaryItems.count
-        let stepDeg = 360.0 / CGFloat(count)
-        let gapDeg = min(4.2, stepDeg * 0.10)
-        return primaryItems.enumerated().map { idx, item in
-            let start = 90.0 - CGFloat(idx) * stepDeg - gapDeg / 2.0
-            let end = 90.0 - CGFloat(idx + 1) * stepDeg + gapDeg / 2.0
-            return ArcSlot(item: item, startDeg: start, endDeg: end, innerR: primaryInner, outerR: primaryOuter, isSecondary: false)
-        }
-    }
-
-    private func secondarySlots(for parentID: String) -> [ArcSlot] {
-        guard let parentSlot = primarySlots().first(where: { $0.item.id == parentID }) else { return [] }
-        let children = parentSlot.item.children
-        guard !children.isEmpty else { return [] }
-
-        let midDeg = (parentSlot.startDeg + parentSlot.endDeg) / 2.0
-        let arcPerChild: CGFloat = 30.0
-        let totalSpan = min(225.0, CGFloat(children.count) * arcPerChild)
-        let startBase = midDeg + totalSpan / 2.0
-        let step = totalSpan / CGFloat(children.count)
-        let gap: CGFloat = 3.2
-
-        return children.enumerated().map { idx, child in
-            let start = startBase - CGFloat(idx) * step - gap / 2.0
-            let end = startBase - CGFloat(idx + 1) * step + gap / 2.0
-            return ArcSlot(item: child, startDeg: start, endDeg: end, innerR: secondaryInner, outerR: secondaryOuter, isSecondary: true)
-        }
-    }
-
-    private func angleDeg(for pt: NSPoint) -> CGFloat {
-        let center = wheelCenter()
-        var deg = atan2(pt.y - center.y, pt.x - center.x) * 180.0 / .pi
-        if deg < 0 { deg += 360.0 }
-        return deg
-    }
-
-    private func isAngle(_ deg: CGFloat, insideStart start: CGFloat, end: CGFloat) -> Bool {
-        let s = (start.truncatingRemainder(dividingBy: 360) + 360).truncatingRemainder(dividingBy: 360)
-        let e = (end.truncatingRemainder(dividingBy: 360) + 360).truncatingRemainder(dividingBy: 360)
-        let d = (deg.truncatingRemainder(dividingBy: 360) + 360).truncatingRemainder(dividingBy: 360)
-        return s >= e ? (d <= s && d >= e) : (d <= s || d >= e)
-    }
-
-    private func hitTestItem(point: NSPoint) -> WheelItem? {
-        let center = wheelCenter()
-        let dist = hypot(point.x - center.x, point.y - center.y)
-        cursorAngleRad = atan2(point.y - center.y, point.x - center.x)
-        guard dist >= primaryInner - 4 else { return nil }
-        let deg = angleDeg(for: point)
-
-        if let gid = expandedGroupID, dist >= secondaryInner - 4 && dist <= secondaryOuter + 14 {
-            for slot in secondarySlots(for: gid) {
-                if isAngle(deg, insideStart: slot.startDeg, end: slot.endDeg) { return slot.item }
+        if let gid = expandedGroupID, dist >= PeelTokens.secondaryInnerRadius - 4 && dist <= PeelTokens.secondaryOuterRadius + 10 {
+            for s in secondarySlots(for: gid) {
+                if isRad(ang, insideStart: s.startRad, end: s.endRad) { return s.item }
             }
         }
-        if dist <= primaryOuter + 12 {
-            for slot in primarySlots() {
-                if isAngle(deg, insideStart: slot.startDeg, end: slot.endDeg) { return slot.item }
+        if dist <= PeelTokens.outerRadius + 10 {
+            for s in primarySlots() {
+                if isRad(ang, insideStart: s.startRad, end: s.endRad) { return s.item }
             }
         }
         return nil
     }
 
-    private func updateHover(at point: NSPoint) {
-        let hit = hitTestItem(point: point)
+    private func updateHover(at pt: NSPoint) {
+        let c = wheelCenter()
+        let dist = hypot(pt.x - c.x, pt.y - c.y)
+        let newHub = primaryItems.isEmpty && (dist < PeelTokens.innerRadius || hubPillRect.contains(pt))
+        let newDock = dockHitRects.first(where: { $0.rect.contains(pt) })?.mode
+        let newEsc = escHitRect.contains(pt)
+        let hit = hitTestItem(at: pt)
         let newID = hit?.id
 
-        if newID != hoveredItemID {
+        if newID != hoveredItemID || newHub != hoveredHub || newDock != hoveredDockMode || newEsc != hoveredEscChip {
+            if newID != hoveredItemID && newID != nil { onHaptic?(.alignment) }
             hoveredItemID = newID
-            if let hit {
-                selectedAccentColor = hit.family.accentColor
-                onHaptic?(.alignment)
-            }
+            hoveredHub = newHub
+            hoveredDockMode = newDock
+            hoveredEscChip = newEsc
             ensureAnimLoop()
             canvasView.needsDisplay = true
         }
@@ -437,7 +452,7 @@ final class PeelWheelView: NSView {
                 groupOpenTimer = Timer.scheduledTimer(withTimeInterval: 0.08, repeats: false) { [weak self] _ in
                     guard let self, self.pendingGroupID == hit.id else { return }
                     self.expandedGroupID = hit.id
-                    self.updateGlassGeometry()
+                    self.rebuildGlassMask()
                     self.onHaptic?(.generic)
                     self.ensureAnimLoop()
                 }
@@ -451,7 +466,7 @@ final class PeelWheelView: NSView {
                     groupCloseTimer = Timer.scheduledTimer(withTimeInterval: 0.20, repeats: false) { [weak self] _ in
                         guard let self else { return }
                         self.expandedGroupID = nil
-                        self.updateGlassGeometry()
+                        self.rebuildGlassMask()
                         self.ensureAnimLoop()
                     }
                 }
@@ -474,29 +489,63 @@ final class PeelWheelView: NSView {
 
     override func mouseExited(with event: NSEvent) {
         hoveredItemID = nil
-        cursorAngleRad = nil
+        hoveredHub = false
+        hoveredDockMode = nil
+        hoveredEscChip = false
         ensureAnimLoop()
         canvasView.needsDisplay = true
     }
 
     override func mouseDown(with event: NSEvent) {
         let pt = convert(event.locationInWindow, from: nil)
-        let center = wheelCenter()
-        let dist = hypot(pt.x - center.x, pt.y - center.y)
 
-        // Clicking center hub ALWAYS cancels & hides cleanly (never opens a file picker!)
-        if dist < hubRadius {
-            onCancelRequested?()
+        // 1. Clicking floating `Esc ×` chip dismisses explicitly
+        if escHitRect.contains(pt) {
+            onCloseRequested?()
             return
         }
+
+        // 2. Clicking bottom dock pill switches modes live!
+        if let dock = dockHitRects.first(where: { $0.rect.contains(pt) }) {
+            onHaptic?(.alignment)
+            onModeSwitchRequested?(dock.mode)
+            return
+        }
+
+        // 3. Clicking center pill:
+        //    - When EMPTY: open file picker (NEVER closes the wheel!)
+        //    - When BUSY: cancel active conversion
+        //    - When READY: do NOT abruptly close on accidental miss!
+        let c = wheelCenter()
+        let dist = hypot(pt.x - c.x, pt.y - c.y)
+        if dist < PeelTokens.innerRadius || hubPillRect.contains(pt) {
+            switch visualState {
+            case .converting, .verifying, .probing:
+                onCancelRequested?()
+            case .idle:
+                if primaryItems.isEmpty {
+                    onBrowseRequested?()
+                }
+            default:
+                if primaryItems.isEmpty {
+                    onBrowseRequested?()
+                }
+            }
+            return
+        }
+
         if case .converting = visualState { return }
         if case .verifying = visualState { return }
 
-        if let hit = hitTestItem(point: pt), !hit.isGroup {
-            selectedAccentColor = hit.family.accentColor
+        // 4. Clicking a petal executes it!
+        if let hit = hitTestItem(at: pt), !hit.isGroup {
             onClickExecute?(hit)
-        } else if dist > glassRadius() {
-            // Clicking transparent area outside the glass circle dismisses immediately!
+            return
+        }
+
+        // 5. Clicking empty outer transparent margin dismisses cleanly
+        let activeOuter = expandedGroupID != nil ? PeelTokens.secondaryOuterRadius : PeelTokens.outerRadius
+        if dist > activeOuter + 14 {
             onCloseRequested?()
         }
     }
@@ -523,7 +572,6 @@ final class PeelWheelView: NSView {
     override func draggingExited(_ sender: NSDraggingInfo?) {
         isDragHighlighted = false
         hoveredItemID = nil
-        cursorAngleRad = nil
         ensureAnimLoop()
         canvasView.needsDisplay = true
     }
@@ -536,391 +584,619 @@ final class PeelWheelView: NSView {
         ) as? [URL]) ?? activeDragURLs
 
         let pt = convert(sender.draggingLocation, from: nil)
-        let center = wheelCenter()
-        let dist = hypot(pt.x - center.x, pt.y - center.y)
-
         guard !urls.isEmpty else { return false }
-        if dist < hubRadius && !primaryItems.isEmpty {
-            onCancelRequested?()
-            return false
-        }
-        if let hit = hitTestItem(point: pt), !hit.isGroup {
-            selectedAccentColor = hit.family.accentColor
+
+        if let hit = hitTestItem(at: pt), !hit.isGroup {
             onDropExecute?(hit, urls)
             return true
         }
+        // Dropped onto empty hub or gutter -> load files into the wheel!
         onDragEnteredFiles?(urls)
         return true
     }
 
-    // MARK: - Optical Liquid Glass Overlay Drawing
+    // MARK: - CoreGraphics Liquid Glass Rendering
 
-    fileprivate func drawOverlay(in rect: NSRect) {
+    fileprivate func drawWheel(in rect: NSRect) {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
-
         let dark = isDark()
-        let shakeX: CGFloat = shakeTime > 0 ? sin(shakeTime * 28.0) * 6.0 * shakeTime : 0
-        let center = NSPoint(x: wheelCenter().x + shakeX, y: wheelCenter().y)
-        let glassR = glassRadius()
-        let scale = reduceMotion ? 1.0 : (0.84 + 0.16 * easeOutBack(bloomProgress))
+        let shakeX: CGFloat = shakeTime > 0 ? sin(shakeTime * 30.0) * 6.0 * shakeTime : 0
+        let center = CGPoint(x: wheelCenter().x + shakeX, y: wheelCenter().y)
+        let scale: CGFloat = reduceMotion ? 1.0 : (0.76 + 0.24 * easeOutSpring(bloomProgress))
 
         ctx.saveGState()
         ctx.translateBy(x: center.x, y: center.y)
         ctx.scaleBy(x: scale, y: scale)
         ctx.translateBy(x: -center.x, y: -center.y)
 
-        // 1. Subtle Liquid Glass rim & top caustic specular sheen (lets real NSGlassEffectView shine through!)
-        let lensRect = NSRect(x: center.x - glassR, y: center.y - glassR, width: glassR * 2, height: glassR * 2)
-        let lensPath = NSBezierPath(ovalIn: lensRect)
-
-        // Very light inner scrim ONLY for legibility — preserves true refraction!
-        let scrim = dark
-            ? NSColor(srgbRed: 0.06, green: 0.07, blue: 0.10, alpha: 0.28)
-            : NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.26)
-        scrim.setFill()
-        lensPath.fill()
-
-        if isDragHighlighted && primaryItems.isEmpty {
-            PeelFamily.image.accentColor.withAlphaComponent(0.14).setFill()
-            lensPath.fill()
-        }
-
-        // Specular crescent highlight along upper-left glass rim
-        let sheen = NSBezierPath()
-        sheen.appendArc(withCenter: center, radius: glassR - 1.2, startAngle: 25, endAngle: 155, clockwise: false)
-        sheen.lineWidth = 1.6
-        sheen.lineCapStyle = .round
-        NSColor.white.withAlphaComponent(dark ? 0.42 : 0.72).setStroke()
-        sheen.stroke()
-
-        // Outer hairline glass bevel
-        let rim = isDragHighlighted
-            ? PeelFamily.image.accentColor.withAlphaComponent(0.85)
-            : (dark ? NSColor.white.withAlphaComponent(0.22) : NSColor.black.withAlphaComponent(0.10))
-        rim.setStroke()
-        lensPath.lineWidth = isDragHighlighted ? 1.8 : 0.75
-        lensPath.stroke()
-
-        // 2. Top mode & preset glass pill
-        drawTopBadge(center: center, glassR: glassR, dark: dark)
-
-        // 3. Wedges (crystal frosted tiles at rest, luminous tint on hover)
-        let showWedges: Bool
         switch visualState {
-        case .converting, .verifying, .success: showWedges = false
-        default: showWedges = true
-        }
-
-        if showWedges {
+        case .converting, .verifying, .success, .failed:
+            drawCompactStatusPill(ctx: ctx, center: center, dark: dark)
+        default:
             if primaryItems.isEmpty {
-                drawEmptyRing(center: center, dark: dark)
+                drawEmptyRing(ctx: ctx, center: center, dark: dark)
+                drawEmptyCenterPill(ctx: ctx, center: center, dark: dark)
             } else {
-                let anyHover = hoveredItemID != nil
+                // Primary ring petals (calm neutral glass at rest, ONE Solar Tangerine hover!)
                 for slot in primarySlots() {
-                    let dim = anyHover && hoveredItemID != slot.item.id && expandedGroupID != slot.item.id
-                    drawWedge(slot: slot, center: center, dark: dark, alphaScale: dim ? 0.65 : 1.0)
+                    let lift = liftMap[slot.item.id] ?? 0
+                    let isExpanded = (expandedGroupID == slot.item.id)
+                    let childHovered = isExpanded && hoveredItemID != nil && hoveredItemID != slot.item.id
+                    drawPetal(
+                        ctx: ctx,
+                        center: center,
+                        innerR: slot.innerR + lift * 1.5,
+                        outerR: slot.outerR + lift * 5.0,
+                        startRad: slot.startRad,
+                        endRad: slot.endRad,
+                        item: slot.item,
+                        isSecondary: false,
+                        highlight: childHovered ? 0.34 : max(lift, isExpanded ? 0.85 : 0.0),
+                        dark: dark
+                    )
                 }
+
+                // Overflow fan-out outer arc (independent rounded petals — ZERO dead dark circle!)
                 if let gid = expandedGroupID, fanProgress > 0.02 {
                     for slot in secondarySlots(for: gid) {
-                        let animSlot = ArcSlot(
+                        let lift = liftMap[slot.item.id] ?? 0
+                        let inR = PeelTokens.outerRadius + (slot.innerR - PeelTokens.outerRadius) * fanProgress
+                        let outR = PeelTokens.outerRadius + (slot.outerR - PeelTokens.outerRadius) * fanProgress + lift * 4.0
+                        ctx.saveGState()
+                        ctx.setAlpha(fanProgress)
+                        drawPetal(
+                            ctx: ctx,
+                            center: center,
+                            innerR: inR,
+                            outerR: outR,
+                            startRad: slot.startRad,
+                            endRad: slot.endRad,
                             item: slot.item,
-                            startDeg: slot.startDeg,
-                            endDeg: slot.endDeg,
-                            innerR: primaryOuter + (slot.innerR - primaryOuter) * fanProgress,
-                            outerR: primaryOuter + (slot.outerR - primaryOuter) * fanProgress,
-                            isSecondary: true
+                            isSecondary: true,
+                            highlight: lift,
+                            dark: dark
                         )
-                        drawWedge(slot: animSlot, center: center, dark: dark, alphaScale: fanProgress)
+                        ctx.restoreGState()
                     }
                 }
+
+                drawCenterFilePill(ctx: ctx, center: center, dark: dark)
             }
-        } else if case .success = visualState {
-            let bR = hubRadius + burstProgress * 26.0
-            let halo = NSBezierPath(ovalIn: NSRect(x: center.x - bR, y: center.y - bR, width: bR * 2, height: bR * 2))
-            PeelTheme.successColor.withAlphaComponent((1.0 - burstProgress) * 0.75).setStroke()
-            halo.lineWidth = max(1, 4.5 * (1.0 - burstProgress))
-            halo.stroke()
         }
-
-        // 4. Orbiting pointer pip
-        if showWedges && !primaryItems.isEmpty, let ang = cursorAngleRad {
-            let pipR = hubRadius + 3.0
-            let px = center.x + cos(ang) * pipR
-            let py = center.y + sin(ang) * pipR
-            let pip = NSBezierPath(ovalIn: NSRect(x: px - 3.2, y: py - 3.2, width: 6.4, height: 6.4))
-            selectedAccentColor.setFill()
-            pip.fill()
-        }
-
-        // 5. Center glass hub
-        drawHub(center: center, dark: dark)
 
         ctx.restoreGState()
+
+        // Bottom clickable mode switcher dock pill (outside wheel scale for razor sharpness)
+        if showModeDock {
+            switch visualState {
+            case .converting, .verifying, .success, .failed:
+                dockHitRects = []
+                escHitRect = .zero
+            default:
+                drawModeDock(ctx: ctx, center: center, dark: dark)
+            }
+        }
     }
 
-    private func drawEmptyRing(center: NSPoint, dark: Bool) {
-        let previewFamilies: [(PeelFamily, String)] = [
-            (.image, "JPG"), (.image, "WEBP"), (.image, "HEIC"),
-            (.video, "MP4"), (.audio, "MP3"), (.document, "PDF"),
-        ]
-        let step = 360.0 / CGFloat(previewFamilies.count)
-        let gap: CGFloat = 5.5
+    private func drawEmptyRing(ctx: CGContext, center: CGPoint, dark: Bool) {
+        for p in emptyPreviewPetals() {
+            let path = PeelGeometry.roundedPetalPath(
+                center: center,
+                innerR: PeelTokens.innerRadius,
+                outerR: PeelTokens.outerRadius,
+                startRad: p.startRad,
+                endRad: p.endRad
+            )
 
-        for (idx, pair) in previewFamilies.enumerated() {
-            let start = 90.0 - CGFloat(idx) * step - gap / 2.0
-            let end = 90.0 - CGFloat(idx + 1) * step + gap / 2.0
-            let p = NSBezierPath()
-            p.appendArc(withCenter: center, radius: primaryOuter - 2, startAngle: start, endAngle: end, clockwise: true)
-            p.appendArc(withCenter: center, radius: primaryInner + 4, startAngle: end, endAngle: start, clockwise: false)
-            p.close()
+            ctx.saveGState()
+            ctx.setShadow(
+                offset: CGSize(width: 0, height: -5),
+                blur: 14,
+                color: NSColor.black.withAlphaComponent(dark ? 0.34 : 0.11).cgColor
+            )
+            ctx.addPath(path)
+            ctx.setFillColor(PeelTokens.petalFillBottom(dark: dark).withAlphaComponent(dark ? 0.50 : 0.56).cgColor)
+            ctx.fillPath()
+            ctx.restoreGState()
 
-            (dark ? NSColor.white.withAlphaComponent(0.08) : NSColor.black.withAlphaComponent(0.04)).setFill()
-            p.fill()
-            (dark ? NSColor.white.withAlphaComponent(0.18) : NSColor.black.withAlphaComponent(0.10)).setStroke()
-            p.lineWidth = 0.75
-            p.stroke()
+            ctx.saveGState()
+            ctx.addPath(path)
+            ctx.clip()
+            drawGradientFill(
+                ctx: ctx,
+                center: center,
+                topColor: PeelTokens.petalFillTop(dark: dark).withAlphaComponent(dark ? 0.52 : 0.66),
+                bottomColor: PeelTokens.petalFillBottom(dark: dark).withAlphaComponent(dark ? 0.44 : 0.50),
+                isHighlight: false
+            )
+            ctx.restoreGState()
 
-            let midRad = ((start + end) / 2.0) * .pi / 180.0
-            let lr = (primaryInner + primaryOuter) / 2.0
-            let mp = NSPoint(x: center.x + cos(midRad) * lr, y: center.y + sin(midRad) * lr)
+            ctx.addPath(path)
+            ctx.setStrokeColor((isDragHighlighted ? PeelTokens.accentSolid.withAlphaComponent(0.55) : PeelTokens.petalBorder(dark: dark)).cgColor)
+            ctx.setLineWidth(isDragHighlighted ? 1.2 : 0.75)
+            ctx.strokePath()
 
-            if let sym = NSImage(systemSymbolName: pair.0.symbolName, accessibilityDescription: nil) {
-                let cfg = NSImage.SymbolConfiguration(pointSize: 13, weight: .medium)
-                if let styled = sym.withSymbolConfiguration(cfg) {
-                    let tinted = tintImage(styled, color: pair.0.accentColor.withAlphaComponent(0.85))
-                    tinted.draw(in: NSRect(x: mp.x - 8, y: mp.y + 1, width: 16, height: 16))
-                }
-            }
+            let midRad = (p.startRad + p.endRad) / 2.0
+            let lr = (PeelTokens.innerRadius + PeelTokens.outerRadius) / 2.0
+            let pt = NSPoint(x: center.x + cos(midRad) * lr, y: center.y + sin(midRad) * lr)
             let attrs: [NSAttributedString.Key: Any] = [
-                .font: NSFont.systemFont(ofSize: 9.5, weight: .semibold),
-                .foregroundColor: dark
-                    ? NSColor.white.withAlphaComponent(0.72)
-                    : NSColor(srgbRed: 0.11, green: 0.11, blue: 0.14, alpha: 0.78),
+                .font: PeelTokens.roundedFont(size: 12.5, weight: .semibold),
+                .foregroundColor: PeelTokens.inkSecondary(dark: dark).withAlphaComponent(dark ? 0.46 : 0.50),
                 .kern: 0.4,
             ]
-            let s = pair.1 as NSString
+            let s = p.label as NSString
             let sz = s.size(withAttributes: attrs)
-            s.draw(at: NSPoint(x: mp.x - sz.width / 2, y: mp.y - sz.height - 1), withAttributes: attrs)
+            s.draw(at: NSPoint(x: pt.x - sz.width / 2, y: pt.y - sz.height / 2), withAttributes: attrs)
         }
     }
 
-    private func drawWedge(slot: ArcSlot, center: NSPoint, dark: Bool, alphaScale: CGFloat) {
-        let lift = liftMap[slot.item.id] ?? 0
-        let outerR = slot.outerR + lift * 8.0
-        let innerR = slot.innerR + lift * 1.5
-        let famColor = slot.item.family.accentColor
+    private func drawPetal(
+        ctx: CGContext,
+        center: CGPoint,
+        innerR: CGFloat,
+        outerR: CGFloat,
+        startRad: CGFloat,
+        endRad: CGFloat,
+        item: WheelItem,
+        isSecondary: Bool,
+        highlight: CGFloat,
+        dark: Bool
+    ) {
+        let path = PeelGeometry.roundedPetalPath(
+            center: center,
+            innerR: innerR,
+            outerR: outerR,
+            startRad: startRad,
+            endRad: endRad,
+            outerCorner: isSecondary ? 9.0 : PeelTokens.outerCornerRadius,
+            innerCorner: isSecondary ? 6.0 : PeelTokens.innerCornerRadius
+        )
 
-        let path = NSBezierPath()
-        path.appendArc(withCenter: center, radius: outerR, startAngle: slot.startDeg, endAngle: slot.endDeg, clockwise: true)
-        path.appendArc(withCenter: center, radius: innerR, startAngle: slot.endDeg, endAngle: slot.startDeg, clockwise: false)
-        path.close()
-
-        // Calm crystal glass at rest — rich translucent tinted glass on hover!
-        if lift > 0.05 {
-            famColor.withAlphaComponent((0.18 + 0.72 * lift) * alphaScale).setFill()
-            path.fill()
+        // 1. Soft elevation shadow (warm amber glow ONLY when hovered!)
+        ctx.saveGState()
+        if highlight > 0.15 {
+            ctx.setShadow(
+                offset: CGSize(width: 0, height: -4),
+                blur: 14 + 6 * highlight,
+                color: PeelTokens.accentSolid.withAlphaComponent(0.38 * highlight).cgColor
+            )
         } else {
-            (dark ? NSColor.white.withAlphaComponent(0.11 * alphaScale) : NSColor.white.withAlphaComponent(0.46 * alphaScale)).setFill()
-            path.fill()
+            ctx.setShadow(
+                offset: CGSize(width: 0, height: -6),
+                blur: 14,
+                color: NSColor.black.withAlphaComponent(dark ? 0.40 : 0.12).cgColor
+            )
         }
+        ctx.addPath(path)
+        ctx.setFillColor((highlight > 0.45 ? PeelTokens.accentSolid : PeelTokens.petalFillBottom(dark: dark)).cgColor)
+        ctx.fillPath()
+        ctx.restoreGState()
 
-        let strokeColor = lift > 0.35
-            ? NSColor.white.withAlphaComponent(0.80 * alphaScale)
-            : (dark ? NSColor.white.withAlphaComponent(0.22 * alphaScale) : NSColor.black.withAlphaComponent(0.10 * alphaScale))
-        strokeColor.setStroke()
-        path.lineWidth = lift > 0.35 ? 1.4 : 0.7
-        path.stroke()
+        // 2. Clipped frosted glass OR Solar Tangerine gradient fill
+        ctx.saveGState()
+        ctx.addPath(path)
+        ctx.clip()
+        drawGradientFill(
+            ctx: ctx,
+            center: center,
+            topColor: PeelTokens.petalFillTop(dark: dark),
+            bottomColor: PeelTokens.petalFillBottom(dark: dark),
+            isHighlight: highlight > 0.10,
+            highlightAlpha: highlight
+        )
+        // Subtle inner caustic rim highlight
+        ctx.addPath(path)
+        let innerSpec = highlight > 0.4
+            ? NSColor.white.withAlphaComponent(0.45 * highlight)
+            : PeelTokens.petalInnerSpecular(dark: dark)
+        ctx.setStrokeColor(innerSpec.cgColor)
+        ctx.setLineWidth(1.3)
+        ctx.strokePath()
+        ctx.restoreGState()
 
-        let midRad = ((slot.startDeg + slot.endDeg) / 2.0) * .pi / 180.0
-        let labelR = (innerR + outerR) / 2.0
-        let midPt = NSPoint(x: center.x + cos(midRad) * labelR, y: center.y + sin(midRad) * labelR)
+        // 3. Crisp hairline border
+        ctx.addPath(path)
+        let border = highlight > 0.4
+            ? NSColor(srgbRed: 0.78, green: 0.30, blue: 0.08, alpha: 0.55)
+            : PeelTokens.petalBorder(dark: dark)
+        ctx.setStrokeColor(border.cgColor)
+        ctx.setLineWidth(0.75)
+        ctx.strokePath()
 
-        let iconColor: NSColor = lift > 0.45 ? .white : famColor
-        let textColor: NSColor = lift > 0.45
-            ? .white
-            : (dark ? NSColor.white.withAlphaComponent(0.92) : NSColor(srgbRed: 0.10, green: 0.10, blue: 0.13, alpha: 0.92))
+        // 4. Label (PURE Typography for Format petals — unique monochrome SF Symbol for Tool/Action/Group petals!)
+        let midRad = (startRad + endRad) / 2.0
+        let lr = (innerR + outerR) / 2.0
+        let mid = CGPoint(x: center.x + cos(midRad) * lr, y: center.y + sin(midRad) * lr)
+        let textColor: NSColor = highlight > 0.42 ? .white : PeelTokens.inkPrimary(dark: dark)
 
-        if let sym = NSImage(systemSymbolName: slot.item.symbol, accessibilityDescription: slot.item.label) {
-            let cfg = NSImage.SymbolConfiguration(pointSize: slot.isSecondary ? 11.5 : 14, weight: .semibold)
-            if let styled = sym.withSymbolConfiguration(cfg) {
-                let tinted = tintImage(styled, color: iconColor.withAlphaComponent(alphaScale))
-                let sz = NSSize(width: slot.isSecondary ? 14 : 18, height: slot.isSecondary ? 14 : 18)
-                tinted.draw(in: NSRect(x: midPt.x - sz.width / 2, y: midPt.y + 2, width: sz.width, height: sz.height))
-            }
-        }
+        let isFormatPetal: Bool = {
+            if case .convert = item.actionKind { return true }
+            return false
+        }()
 
-        let str = slot.item.label as NSString
-        let font = NSFont.systemFont(ofSize: slot.isSecondary ? 9.5 : 11, weight: .semibold)
-        let attrs: [NSAttributedString.Key: Any] = [
-            .font: font,
-            .foregroundColor: textColor.withAlphaComponent(alphaScale),
-            .kern: 0.35,
-        ]
-        let sz = str.size(withAttributes: attrs)
-        str.draw(at: NSPoint(x: midPt.x - sz.width / 2, y: midPt.y - sz.height - 1), withAttributes: attrs)
-    }
-
-    private func drawHub(center: NSPoint, dark: Bool) {
-        let hubRect = NSRect(x: center.x - hubRadius, y: center.y - hubRadius, width: hubRadius * 2, height: hubRadius * 2)
-        let hubPath = NSBezierPath(ovalIn: hubRect)
-        let bg = dark
-            ? NSColor(srgbRed: 0.10, green: 0.11, blue: 0.14, alpha: 0.80)
-            : NSColor(srgbRed: 0.99, green: 0.99, blue: 0.99, alpha: 0.84)
-        bg.setFill()
-        hubPath.fill()
-
-        if let thumb = thumbnail, case .ready = visualState, hoveredItemID == nil {
-            NSGraphicsContext.saveGraphicsState()
-            NSBezierPath(ovalIn: hubRect.insetBy(dx: 5, dy: 5)).addClip()
-            thumb.draw(in: hubRect.insetBy(dx: 5, dy: 5), from: .zero, operation: .sourceOver, fraction: 0.45)
-            NSGraphicsContext.restoreGraphicsState()
-        }
-
-        let trackColor = dark ? NSColor.white.withAlphaComponent(0.20) : NSColor.black.withAlphaComponent(0.10)
-        trackColor.setStroke()
-        hubPath.lineWidth = 1.2
-        hubPath.stroke()
-
-        var mainText = sourceLabel
-        var subText = sourceSublabel
-        var textColor: NSColor = dark ? .white : NSColor(srgbRed: 0.10, green: 0.10, blue: 0.13, alpha: 0.94)
-        let subColor: NSColor = dark
-            ? NSColor.white.withAlphaComponent(0.65)
-            : NSColor(srgbRed: 0.15, green: 0.15, blue: 0.19, alpha: 0.65)
-        var drawCenterIcon: String? = nil
-        var iconTint: NSColor = PeelFamily.image.accentColor
-
-        switch visualState {
-        case .idle:
-            if primaryItems.isEmpty {
-                drawCenterIcon = "tray.and.arrow.down"
-                mainText = "DROP FILE"
-                subText = "Esc to close"
-            }
-        case .probing:
-            mainText = "PROBE"
-            subText = "inspecting…"
-            drawSpinningArc(center: center, radius: hubRadius, color: PeelFamily.image.accentColor)
-        case .converting(let pct, let speed):
-            mainText = "\(Int(pct.rounded()))%"
-            subText = speed ?? "encoding"
-            drawProgressArc(center: center, radius: hubRadius, fraction: max(0.03, displayedProgress), color: selectedAccentColor)
-        case .verifying:
-            mainText = "CHECK"
-            subText = "verifying…"
-            let alpha = 0.45 + 0.55 * (0.5 + 0.5 * sin(pulsePhase))
-            drawProgressArc(center: center, radius: hubRadius, fraction: 1.0, color: (dark ? NSColor.white : .labelColor).withAlphaComponent(alpha))
-        case .success(let label, let detail):
-            drawCenterIcon = "checkmark.seal.fill"
-            iconTint = PeelTheme.successColor
-            mainText = label
-            subText = detail
-            textColor = PeelTheme.successColor
-            drawProgressArc(center: center, radius: hubRadius, fraction: 1.0, color: PeelTheme.successColor)
-        case .failed:
-            drawCenterIcon = "xmark.octagon.fill"
-            iconTint = PeelTheme.errorColor
-            mainText = "BLOCKED"
-            subText = "no file written"
-            textColor = PeelTheme.errorColor
-            drawProgressArc(center: center, radius: hubRadius, fraction: 1.0, color: PeelTheme.errorColor)
-        default:
-            if let hid = hoveredItemID, let item = allVisibleItems().first(where: { $0.id == hid }) {
-                mainText = item.label.replacingOccurrences(of: " ▸", with: "")
-                subText = item.subtitle
-                textColor = item.family.accentColor
-                drawProgressArc(center: center, radius: hubRadius, fraction: 1.0, color: item.family.accentColor.withAlphaComponent(0.92))
-            }
-        }
-
-        if let symName = drawCenterIcon, let sym = NSImage(systemSymbolName: symName, accessibilityDescription: nil) {
-            let cfg = NSImage.SymbolConfiguration(pointSize: 19, weight: .semibold)
-            if let styled = sym.withSymbolConfiguration(cfg) {
-                let tinted = tintImage(styled, color: iconTint)
-                tinted.draw(in: NSRect(x: center.x - 11, y: center.y + 8, width: 22, height: 22))
-            }
-            let mainFont = NSFont.systemFont(ofSize: 10.5, weight: .bold)
-            let mainAttrs: [NSAttributedString.Key: Any] = [.font: mainFont, .foregroundColor: textColor]
-            let mSize = (mainText as NSString).size(withAttributes: mainAttrs)
-            (mainText as NSString).draw(at: NSPoint(x: center.x - mSize.width / 2, y: center.y - 10), withAttributes: mainAttrs)
-
-            let subFont = NSFont.systemFont(ofSize: 9, weight: .medium)
-            let subAttrs: [NSAttributedString.Key: Any] = [.font: subFont, .foregroundColor: subColor]
-            let sSize = (subText as NSString).size(withAttributes: subAttrs)
-            (subText as NSString).draw(at: NSPoint(x: center.x - sSize.width / 2, y: center.y - 24), withAttributes: subAttrs)
+        if isFormatPetal {
+            let fontSize: CGFloat = isSecondary ? 11.5 : (item.label.count >= 5 ? 12.0 : 13.5)
+            let attrs: [NSAttributedString.Key: Any] = [
+                .font: PeelTokens.roundedFont(size: fontSize, weight: .bold),
+                .foregroundColor: textColor,
+                .kern: 0.35,
+            ]
+            let s = item.label as NSString
+            let sz = s.size(withAttributes: attrs)
+            s.draw(at: NSPoint(x: mid.x - sz.width / 2, y: mid.y - sz.height / 2 + 0.5), withAttributes: attrs)
         } else {
-            let mainFont = NSFont.monospacedDigitSystemFont(ofSize: mainText.count > 6 ? 11.5 : 16, weight: .bold)
-            let mainAttrs: [NSAttributedString.Key: Any] = [.font: mainFont, .foregroundColor: textColor]
-            let mSize = (mainText as NSString).size(withAttributes: mainAttrs)
-            (mainText as NSString).draw(at: NSPoint(x: center.x - mSize.width / 2, y: center.y), withAttributes: mainAttrs)
-
-            let subFont = NSFont.systemFont(ofSize: 9.5, weight: .medium)
-            let subAttrs: [NSAttributedString.Key: Any] = [.font: subFont, .foregroundColor: subColor]
-            let sSize = (subText as NSString).size(withAttributes: subAttrs)
-            (subText as NSString).draw(at: NSPoint(x: center.x - sSize.width / 2, y: center.y - sSize.height - 3), withAttributes: subAttrs)
+            // Unique monochrome SF Symbol above crisp small uppercase label
+            let iconSize: CGFloat = isSecondary ? 13 : 16.5
+            let cleanLabel = item.label.replacingOccurrences(of: " ▸", with: "")
+            if let sym = NSImage(systemSymbolName: item.symbol, accessibilityDescription: cleanLabel) {
+                let cfg = NSImage.SymbolConfiguration(pointSize: iconSize, weight: .medium)
+                if let styled = sym.withSymbolConfiguration(cfg) {
+                    let tinted = tint(image: styled, color: textColor)
+                    let box = iconSize + 4
+                    tinted.draw(in: NSRect(x: mid.x - box / 2, y: mid.y - 1, width: box, height: box))
+                }
+            }
+            let labelAttrs: [NSAttributedString.Key: Any] = [
+                .font: PeelTokens.roundedFont(size: isSecondary ? 7.8 : 8.6, weight: .semibold),
+                .foregroundColor: textColor.withAlphaComponent(highlight > 0.42 ? 0.98 : 0.88),
+                .kern: 0.25,
+            ]
+            let s = cleanLabel as NSString
+            let sz = s.size(withAttributes: labelAttrs)
+            s.draw(at: NSPoint(x: mid.x - sz.width / 2, y: mid.y - sz.height - 2), withAttributes: labelAttrs)
         }
     }
 
-    private func drawTopBadge(center: NSPoint, glassR: CGFloat, dark: Bool) {
-        let label = primaryItems.isEmpty
-            ? "PEEL  •  ESC TO CLOSE"
-            : "\(mode.rawValue)  •  \(preset.label)  •  ESC"
-        let attrs: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: 9.5, weight: .semibold),
-            .foregroundColor: dark
-                ? NSColor.white.withAlphaComponent(0.88)
-                : NSColor(srgbRed: 0.10, green: 0.10, blue: 0.13, alpha: 0.88),
-            .kern: 0.6,
+    private func drawGradientFill(
+        ctx: CGContext,
+        center: CGPoint,
+        topColor: NSColor,
+        bottomColor: NSColor,
+        isHighlight: Bool,
+        highlightAlpha: CGFloat = 1.0
+    ) {
+        let cs = CGColorSpaceCreateDeviceRGB()
+        if let g = CGGradient(
+            colorsSpace: cs,
+            colors: [topColor.cgColor, bottomColor.cgColor] as CFArray,
+            locations: [0.0, 1.0]
+        ) {
+            ctx.drawLinearGradient(
+                g,
+                start: CGPoint(x: center.x, y: center.y + PeelTokens.outerRadius),
+                end: CGPoint(x: center.x, y: center.y - PeelTokens.outerRadius),
+                options: [.drawsBeforeStartLocation, .drawsAfterEndLocation]
+            )
+        }
+        if isHighlight && highlightAlpha > 0.01 {
+            ctx.saveGState()
+            ctx.setAlpha(highlightAlpha)
+            if let hg = CGGradient(
+                colorsSpace: cs,
+                colors: [PeelTokens.accentEnd.cgColor, PeelTokens.accentStart.cgColor] as CFArray,
+                locations: [0.0, 1.0]
+            ) {
+                ctx.drawLinearGradient(
+                    hg,
+                    start: CGPoint(x: center.x - 40, y: center.y + PeelTokens.outerRadius),
+                    end: CGPoint(x: center.x + 40, y: center.y - PeelTokens.outerRadius),
+                    options: [.drawsBeforeStartLocation, .drawsAfterEndLocation]
+                )
+            }
+            ctx.restoreGState()
+        }
+    }
+
+    // MARK: - Hollow-Center Floating Frosted Pills
+
+    private func drawEmptyCenterPill(ctx: CGContext, center: CGPoint, dark: Bool) {
+        let w: CGFloat = 104
+        let h: CGFloat = 66
+        let rect = NSRect(x: center.x - w / 2, y: center.y - h / 2, width: w, height: h)
+        hubPillRect = rect
+        let pill = NSBezierPath(roundedRect: rect, xRadius: 22, yRadius: 22)
+
+        ctx.saveGState()
+        ctx.setShadow(
+            offset: CGSize(width: 0, height: -4),
+            blur: 14,
+            color: (hoveredHub || isDragHighlighted
+                ? PeelTokens.accentSolid.withAlphaComponent(0.32)
+                : NSColor.black.withAlphaComponent(dark ? 0.36 : 0.12)).cgColor
+        )
+        PeelTokens.pillFill(dark: dark).setFill()
+        pill.fill()
+        ctx.restoreGState()
+
+        let stroke = (hoveredHub || isDragHighlighted)
+            ? PeelTokens.accentSolid.withAlphaComponent(0.85)
+            : PeelTokens.pillBorder(dark: dark)
+        stroke.setStroke()
+        pill.lineWidth = (hoveredHub || isDragHighlighted) ? 1.4 : 0.85
+        pill.stroke()
+
+        let iconColor = (hoveredHub || isDragHighlighted) ? PeelTokens.accentSolid : PeelTokens.inkPrimary(dark: dark)
+        if let sym = NSImage(systemSymbolName: "tray.and.arrow.down", accessibilityDescription: "Drop files") {
+            let cfg = NSImage.SymbolConfiguration(pointSize: 14.5, weight: .semibold)
+            if let styled = sym.withSymbolConfiguration(cfg) {
+                let tinted = tint(image: styled, color: iconColor)
+                tinted.draw(in: NSRect(x: center.x - 9, y: center.y + 5, width: 18, height: 18))
+            }
+        }
+
+        let titleAttrs: [NSAttributedString.Key: Any] = [
+            .font: PeelTokens.roundedFont(size: 10.5, weight: .bold),
+            .foregroundColor: iconColor,
         ]
-        let sz = (label as NSString).size(withAttributes: attrs)
-        let pillW = sz.width + 20
-        let pillH: CGFloat = 20
-        let maxTop = bounds.height - pillH - 4
-        let pillY = min(maxTop, center.y + glassR + 8)
-        let rect = NSRect(x: center.x - pillW / 2, y: pillY, width: pillW, height: pillH)
+        let t = "Drop files" as NSString
+        let ts = t.size(withAttributes: titleAttrs)
+        t.draw(at: NSPoint(x: center.x - ts.width / 2, y: center.y - 10), withAttributes: titleAttrs)
+
+        let subAttrs: [NSAttributedString.Key: Any] = [
+            .font: NSFont.systemFont(ofSize: 8.5, weight: .medium),
+            .foregroundColor: PeelTokens.inkSecondary(dark: dark),
+        ]
+        let sub = "or click to browse" as NSString
+        let ss = sub.size(withAttributes: subAttrs)
+        sub.draw(at: NSPoint(x: center.x - ss.width / 2, y: center.y - 22), withAttributes: subAttrs)
+    }
+
+    private func drawCenterFilePill(ctx: CGContext, center: CGPoint, dark: Bool) {
+        let hoveredItem = hoveredItemID.flatMap { id in allVisibleItems().first(where: { $0.id == id }) }
+
+        let mainText: String
+        let subText: String?
+        let showThumb: Bool
+
+        if let item = hoveredItem {
+            mainText = item.label.replacingOccurrences(of: " ▸", with: "")
+            subText = item.subtitle
+            showThumb = false
+        } else {
+            mainText = sourceLabel
+            subText = sourceSublabel
+            showThumb = thumbnail != nil
+        }
+
+        let mainAttrs: [NSAttributedString.Key: Any] = [
+            .font: PeelTokens.roundedFont(size: showThumb ? 10.5 : 11.5, weight: .bold),
+            .foregroundColor: hoveredItem != nil ? PeelTokens.accentSolid : PeelTokens.inkPrimary(dark: dark),
+        ]
+        let subAttrs: [NSAttributedString.Key: Any] = [
+            .font: PeelTokens.monoDigits(size: 8.5, weight: .medium),
+            .foregroundColor: PeelTokens.inkSecondary(dark: dark),
+        ]
+
+        let mSz = (mainText as NSString).size(withAttributes: mainAttrs)
+        let sSz = subText.map { ($0 as NSString).size(withAttributes: subAttrs) } ?? .zero
+        let textW = max(mSz.width, sSz.width)
+        let thumbW: CGFloat = showThumb ? 26 : 0
+        let pillW = min(98, max(72, textW + thumbW + 18))
+        let pillH: CGFloat = subText != nil ? 38 : 30
+
+        let rect = NSRect(x: center.x - pillW / 2, y: center.y - pillH / 2, width: pillW, height: pillH)
+        hubPillRect = rect
         let pill = NSBezierPath(roundedRect: rect, xRadius: pillH / 2, yRadius: pillH / 2)
 
-        (dark ? NSColor.black.withAlphaComponent(0.42) : NSColor.white.withAlphaComponent(0.72)).setFill()
+        ctx.saveGState()
+        ctx.setShadow(
+            offset: CGSize(width: 0, height: -3),
+            blur: 12,
+            color: NSColor.black.withAlphaComponent(dark ? 0.34 : 0.12).cgColor
+        )
+        PeelTokens.pillFill(dark: dark).setFill()
         pill.fill()
-        (dark ? NSColor.white.withAlphaComponent(0.24) : NSColor.black.withAlphaComponent(0.12)).setStroke()
-        pill.lineWidth = 0.75
+        ctx.restoreGState()
+
+        PeelTokens.pillBorder(dark: dark).setStroke()
+        pill.lineWidth = 0.9
         pill.stroke()
-        (label as NSString).draw(at: NSPoint(x: rect.midX - sz.width / 2, y: rect.midY - sz.height / 2 + 0.5), withAttributes: attrs)
+
+        var textX = rect.minX + 9
+        if showThumb, let thumb = thumbnail {
+            let tRect = NSRect(x: rect.minX + 7, y: rect.midY - 10, width: 20, height: 20)
+            NSGraphicsContext.saveGraphicsState()
+            NSBezierPath(roundedRect: tRect, xRadius: 5, yRadius: 5).addClip()
+            thumb.draw(in: tRect, from: .zero, operation: .sourceOver, fraction: 1.0)
+            NSGraphicsContext.restoreGraphicsState()
+            textX = tRect.maxX + 6
+        } else {
+            textX = rect.midX - textW / 2
+        }
+
+        let maxTextW = rect.maxX - textX - 8
+        let mainDrawRect = NSRect(x: textX, y: subText != nil ? rect.midY + 0 : rect.midY - mSz.height / 2, width: max(20, maxTextW), height: mSz.height + 1)
+        let style = NSMutableParagraphStyle()
+        style.lineBreakMode = .byTruncatingMiddle
+        style.alignment = showThumb ? .left : .center
+        var mA = mainAttrs
+        mA[.paragraphStyle] = style
+        (mainText as NSString).draw(in: mainDrawRect, withAttributes: mA)
+
+        if let subText {
+            var sA = subAttrs
+            sA[.paragraphStyle] = style
+            let subRect = NSRect(x: textX, y: rect.midY - sSz.height - 1, width: max(20, maxTextW), height: sSz.height + 1)
+            (subText as NSString).draw(in: subRect, withAttributes: sA)
+        }
     }
 
-    private func drawProgressArc(center: NSPoint, radius: CGFloat, fraction: CGFloat, color: NSColor) {
+    private func drawCompactStatusPill(ctx: CGContext, center: CGPoint, dark: Bool) {
+        let r: CGFloat = 54
+        let rect = NSRect(x: center.x - r, y: center.y - r, width: r * 2, height: r * 2)
+        let bg = NSBezierPath(ovalIn: rect)
+
+        ctx.saveGState()
+        ctx.setShadow(
+            offset: CGSize(width: 0, height: -6),
+            blur: 20,
+            color: NSColor.black.withAlphaComponent(dark ? 0.42 : 0.16).cgColor
+        )
+        PeelTokens.pillFill(dark: dark).setFill()
+        bg.fill()
+        ctx.restoreGState()
+
+        PeelTokens.petalBorder(dark: dark).setStroke()
+        bg.lineWidth = 1.0
+        bg.stroke()
+
+        // Track ring
+        let trackR = r - 6
+        let track = NSBezierPath(ovalIn: NSRect(x: center.x - trackR, y: center.y - trackR, width: trackR * 2, height: trackR * 2))
+        (dark ? NSColor.white.withAlphaComponent(0.14) : NSColor.black.withAlphaComponent(0.08)).setStroke()
+        track.lineWidth = 3.5
+        track.stroke()
+
+        var title = ""
+        var sub = ""
+        var color = PeelTokens.inkPrimary(dark: dark)
+
+        switch visualState {
+        case .probing:
+            title = "PROBE"
+            sub = "checking…"
+            drawArc(center: center, r: trackR, fraction: 0.28, startDeg: 90 - pulsePhase * 55, color: PeelTokens.accentSolid)
+        case .converting(let pct, let speed):
+            title = "\(Int(pct.rounded()))%"
+            sub = speed ?? "encoding"
+            drawArc(center: center, r: trackR, fraction: max(0.04, displayedProgress), startDeg: 90, color: PeelTokens.accentSolid)
+        case .verifying:
+            title = "VERIFY"
+            sub = "integrity"
+            let alpha = 0.5 + 0.5 * sin(pulsePhase)
+            drawArc(center: center, r: trackR, fraction: 1.0, startDeg: 90, color: PeelTokens.accentSolid.withAlphaComponent(alpha))
+        case .success(let lbl, let detail):
+            title = lbl
+            sub = detail
+            color = PeelTokens.success
+            drawArc(center: center, r: trackR, fraction: 1.0, startDeg: 90, color: PeelTokens.success)
+        case .failed:
+            title = "STOPPED"
+            sub = "safe • intact"
+            color = PeelTokens.error
+            drawArc(center: center, r: trackR, fraction: 1.0, startDeg: 90, color: PeelTokens.error)
+        default: break
+        }
+
+        let tAttrs: [NSAttributedString.Key: Any] = [
+            .font: PeelTokens.monoDigits(size: title.count > 5 ? 12 : 17, weight: .bold),
+            .foregroundColor: color,
+        ]
+        let sAttrs: [NSAttributedString.Key: Any] = [
+            .font: NSFont.systemFont(ofSize: 9.5, weight: .medium),
+            .foregroundColor: PeelTokens.inkSecondary(dark: dark),
+        ]
+        let ts = (title as NSString).size(withAttributes: tAttrs)
+        let ss = (sub as NSString).size(withAttributes: sAttrs)
+        (title as NSString).draw(at: NSPoint(x: center.x - ts.width / 2, y: center.y + 1), withAttributes: tAttrs)
+        (sub as NSString).draw(at: NSPoint(x: center.x - ss.width / 2, y: center.y - ss.height - 2), withAttributes: sAttrs)
+    }
+
+    // MARK: - Bottom Floating Mode Dock Pill (`⇧ Convert` / `⌘ Tools` / `⌃ Actions`)
+
+    private func drawModeDock(ctx: CGContext, center: CGPoint, dark: Bool) {
+        let items: [(WheelMode, String, String)] = [
+            (.convert, "⇧", "Convert"),
+            (.tools,   "⌘", "Tools"),
+            (.actions, "⌃", "Actions"),
+        ]
+        let showEsc = !isDragSession
+        let itemW: CGFloat = 78
+        let escW: CGFloat = showEsc ? 38 : 0
+        let pad: CGFloat = 4
+        let dockW = CGFloat(items.count) * itemW + (showEsc ? escW + 4 : 0) + pad * 2
+        let dockH: CGFloat = 32
+        let dockY: CGFloat = (expandedGroupID != nil)
+            ? max(12, center.y - PeelTokens.secondaryOuterRadius - 42)
+            : max(18, center.y - PeelTokens.outerRadius - 50)
+        let dockRect = NSRect(x: center.x - dockW / 2, y: dockY, width: dockW, height: dockH)
+
+        let bgPath = NSBezierPath(roundedRect: dockRect, xRadius: dockH / 2, yRadius: dockH / 2)
+        ctx.saveGState()
+        ctx.setShadow(
+            offset: CGSize(width: 0, height: -4),
+            blur: 14,
+            color: NSColor.black.withAlphaComponent(dark ? 0.36 : 0.12).cgColor
+        )
+        PeelTokens.pillFill(dark: dark).setFill()
+        bgPath.fill()
+        ctx.restoreGState()
+
+        PeelTokens.pillBorder(dark: dark).setStroke()
+        bgPath.lineWidth = 0.8
+        bgPath.stroke()
+
+        dockHitRects = []
+        var x = dockRect.minX + pad
+        for (m, keySym, title) in items {
+            let r = NSRect(x: x, y: dockRect.minY + 3, width: itemW, height: dockH - 6)
+            dockHitRects.append((m, r))
+
+            let active = (mode == m)
+            let hovered = (hoveredDockMode == m)
+            if active || hovered {
+                let chip = NSBezierPath(roundedRect: r, xRadius: (dockH - 6) / 2, yRadius: (dockH - 6) / 2)
+                if active {
+                    PeelTokens.accentSolid.setFill()
+                } else {
+                    (dark ? NSColor.white.withAlphaComponent(0.10) : NSColor.black.withAlphaComponent(0.06)).setFill()
+                }
+                chip.fill()
+            }
+
+            let fg = active ? NSColor.white : PeelTokens.inkPrimary(dark: dark).withAlphaComponent(0.86)
+            let label = "\(keySym) \(title)" as NSString
+            let attrs: [NSAttributedString.Key: Any] = [
+                .font: PeelTokens.roundedFont(size: 10.5, weight: active ? .bold : .medium),
+                .foregroundColor: fg,
+            ]
+            let sz = label.size(withAttributes: attrs)
+            label.draw(at: NSPoint(x: r.midX - sz.width / 2, y: r.midY - sz.height / 2 + 0.5), withAttributes: attrs)
+            x += itemW
+        }
+
+        if showEsc {
+            let r = NSRect(x: x + 4, y: dockRect.minY + 4, width: escW, height: dockH - 8)
+            escHitRect = r
+            let chip = NSBezierPath(roundedRect: r, xRadius: (dockH - 8) / 2, yRadius: (dockH - 8) / 2)
+            (hoveredEscChip
+                ? NSColor.systemRed.withAlphaComponent(0.18)
+                : (dark ? NSColor.white.withAlphaComponent(0.08) : NSColor.black.withAlphaComponent(0.06))).setFill()
+            chip.fill()
+            let escLbl = "Esc" as NSString
+            let eAttrs: [NSAttributedString.Key: Any] = [
+                .font: PeelTokens.roundedFont(size: 9.5, weight: .semibold),
+                .foregroundColor: hoveredEscChip ? PeelTokens.error : PeelTokens.inkSecondary(dark: dark),
+            ]
+            let es = escLbl.size(withAttributes: eAttrs)
+            escLbl.draw(at: NSPoint(x: r.midX - es.width / 2, y: r.midY - es.height / 2 + 0.5), withAttributes: eAttrs)
+        } else {
+            escHitRect = .zero
+        }
+    }
+
+    private func drawArc(center: CGPoint, r: CGFloat, fraction: CGFloat, startDeg: CGFloat, color: NSColor) {
         let p = NSBezierPath()
-        let end = 90.0 - 360.0 * fraction
-        p.appendArc(withCenter: center, radius: radius, startAngle: 90, endAngle: end, clockwise: true)
+        p.appendArc(withCenter: center, radius: r, startAngle: startDeg, endAngle: startDeg - 360.0 * fraction, clockwise: true)
         p.lineCapStyle = .round
         p.lineWidth = 3.5
         color.setStroke()
         p.stroke()
     }
 
-    private func drawSpinningArc(center: NSPoint, radius: CGFloat, color: NSColor) {
-        let start = (pulsePhase * 55.0).truncatingRemainder(dividingBy: 360)
-        let p = NSBezierPath()
-        p.appendArc(withCenter: center, radius: radius, startAngle: -start, endAngle: -start - 110, clockwise: true)
-        p.lineCapStyle = .round
-        p.lineWidth = 3.5
-        color.setStroke()
-        p.stroke()
-    }
-
-    private func easeOutBack(_ t: CGFloat) -> CGFloat {
-        let c1: CGFloat = 1.4
+    private func easeOutSpring(_ t: CGFloat) -> CGFloat {
+        let c1: CGFloat = 1.25
         let c3 = c1 + 1
         return 1 + c3 * pow(t - 1, 3) + c1 * pow(t - 1, 2)
     }
 
-    private func tintImage(_ image: NSImage, color: NSColor) -> NSImage {
+    private func tint(image: NSImage, color: NSColor) -> NSImage {
         let out = NSImage(size: image.size)
         out.lockFocus()
         color.set()
-        let rect = NSRect(origin: .zero, size: image.size)
-        image.draw(in: rect)
-        rect.fill(using: .sourceAtop)
+        let r = NSRect(origin: .zero, size: image.size)
+        image.draw(in: r)
+        r.fill(using: .sourceAtop)
         out.unlockFocus()
         return out
     }

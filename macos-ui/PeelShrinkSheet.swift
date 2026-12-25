@@ -1,7 +1,8 @@
 import AppKit
 import Foundation
+import QuickLookThumbnailing
 
-// MARK: - Key-Capable Borderless Panel for Interactive Shrink Controls
+// MARK: - Key-Capable Borderless Panel
 
 final class KeyablePanel: NSPanel {
     override var canBecomeKey: Bool { true }
@@ -10,26 +11,30 @@ final class KeyablePanel: NSPanel {
 
 struct ShrinkOptions {
     let targetPct: Int
-    let codec: String?       // "h265" | "mp4" | "webm" (video only)
+    let targetBytes: Int64?
+    let codec: String?       // "h265" | "av1" | "webm" | "mp4"
     let maxHeight: Int?      // 1080 | 720 | 480 | nil
 }
 
 @MainActor
 final class ShrinkSheetController {
     private var panel: KeyablePanel?
+    private var previewView: NSImageView!
+    private var pillLabel: NSTextField!
+    private var modeSeg: NSSegmentedControl!
     private var slider: NSSlider!
     private var pctLabel: NSTextField!
-    private var estimateLabel: NSTextField!
+    private var mbField: NSTextField!
     private var qualityLabel: NSTextField!
     private var confirmBtn: NSButton!
-    private var codecPopup: NSPopUpButton?
+    private var codecSeg: NSSegmentedControl?
     private var resPopup: NSPopUpButton?
     private var localKeyMon: Any?
 
     private var originalBytes: Int64 = 0
     private var isVideo = false
     private var isPDF = false
-    private var fileCount = 1
+    private var targetInMB = false
     private var onConfirm: ((ShrinkOptions) -> Void)?
     private var onCancel: (() -> Void)?
 
@@ -43,7 +48,7 @@ final class ShrinkSheetController {
         dismiss()
         self.onConfirm = onConfirm
         self.onCancel = onCancel
-        self.fileCount = urls.count
+        self.targetInMB = false
         self.isVideo = !sourceFormats.isEmpty && sourceFormats.allSatisfy { PeelTheme.family(for: $0) == .video }
         self.isPDF = !sourceFormats.isEmpty && sourceFormats.allSatisfy { $0.lowercased() == "pdf" }
 
@@ -55,8 +60,8 @@ final class ShrinkSheetController {
         }
         self.originalBytes = max(1, total)
 
-        let w: CGFloat = 384
-        let h: CGFloat = isVideo ? 326 : (isPDF ? 276 : 246)
+        let w: CGFloat = 392
+        let h: CGFloat = isVideo ? 464 : (isPDF ? 406 : 378)
         let p = KeyablePanel(
             contentRect: NSRect(x: anchor.x - w / 2, y: anchor.y - h / 2, width: w, height: h),
             styleMask: [.borderless, .nonactivatingPanel],
@@ -70,132 +75,154 @@ final class ShrinkSheetController {
         p.isMovableByWindowBackground = true
         p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
 
-        let bg = NSVisualEffectView(frame: NSRect(x: 0, y: 0, width: w, height: h))
-        bg.material = .popover
-        bg.blendingMode = .behindWindow
-        bg.state = .active
-        bg.wantsLayer = true
-        bg.layer?.cornerRadius = 16
+        let dark = PeelTheme.isDarkAppearance(mode: .matchSystem)
+        let bg = PeelGlassFactory.makeGlassView(frame: NSRect(x: 0, y: 0, width: w, height: h), dark: dark)
+        PeelGlassFactory.setCornerRadius(22, on: bg)
         bg.layer?.borderWidth = 0.75
-        bg.layer?.borderColor = NSColor.separatorColor.withAlphaComponent(0.5).cgColor
+        bg.layer?.borderColor = NSColor.separatorColor.withAlphaComponent(0.42).cgColor
 
+        // Titlebar
         var y = h - 34
-        let heading = urls.count == 1 ? "Shrink \(urls[0].lastPathComponent)" : "Shrink \(urls.count) files"
+        let closeBtn = NSButton(image: NSImage(systemSymbolName: "xmark.circle.fill", accessibilityDescription: "Close")!, target: self, action: #selector(handleCancel))
+        closeBtn.isBordered = false
+        closeBtn.contentTintColor = .secondaryLabelColor
+        closeBtn.frame = NSRect(x: 14, y: y, width: 22, height: 22)
+        bg.addSubview(closeBtn)
+
+        let heading = urls.count == 1 ? "Shrink — \(urls[0].lastPathComponent)" : "Shrink — \(urls.count) files"
         let titleLbl = NSTextField(labelWithString: heading)
-        titleLbl.font = .systemFont(ofSize: 14, weight: .bold)
+        titleLbl.font = PeelTokens.roundedFont(size: 13.5, weight: .bold)
+        titleLbl.alignment = .center
         titleLbl.lineBreakMode = .byTruncatingMiddle
-        titleLbl.frame = NSRect(x: 18, y: y, width: w - 60, height: 20)
+        titleLbl.frame = NSRect(x: 42, y: y + 1, width: w - 84, height: 20)
         bg.addSubview(titleLbl)
 
-        let xBtn = NSButton(title: "×", target: self, action: #selector(handleCancel))
-        xBtn.isBordered = false
-        xBtn.font = .systemFont(ofSize: 15, weight: .semibold)
-        xBtn.frame = NSRect(x: w - 34, y: y - 2, width: 22, height: 22)
-        bg.addSubview(xBtn)
+        // Live preview hero card with before/after size pill
+        y -= 158
+        let hero = NSView(frame: NSRect(x: 16, y: y, width: w - 32, height: 148))
+        hero.wantsLayer = true
+        hero.layer?.cornerRadius = 14
+        hero.layer?.masksToBounds = true
+        hero.layer?.backgroundColor = NSColor.black.withAlphaComponent(dark ? 0.35 : 0.08).cgColor
 
-        y -= 18
-        let metaText = "Original: \(ByteCountFormatter.string(fromByteCount: originalBytes, countStyle: .file))" +
-            (fileCount > 1 ? "  •  Target applies per file" : "")
-        let metaLbl = NSTextField(labelWithString: metaText)
-        metaLbl.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
-        metaLbl.textColor = .secondaryLabelColor
-        metaLbl.frame = NSRect(x: 18, y: y, width: w - 36, height: 16)
-        bg.addSubview(metaLbl)
+        previewView = NSImageView(frame: hero.bounds)
+        previewView.imageScaling = .scaleProportionallyUpOrDown
+        previewView.image = NSWorkspace.shared.icon(forFile: urls[0].path)
+        hero.addSubview(previewView)
+
+        let pillWrap = NSVisualEffectView(frame: NSRect(x: 10, y: 10, width: 228, height: 26))
+        pillWrap.material = .hudWindow
+        pillWrap.blendingMode = .withinWindow
+        pillWrap.state = .active
+        pillWrap.wantsLayer = true
+        pillWrap.layer?.cornerRadius = 13
+        pillWrap.layer?.borderWidth = 0.6
+        pillWrap.layer?.borderColor = NSColor.white.withAlphaComponent(0.35).cgColor
+
+        pillLabel = NSTextField(labelWithString: "")
+        pillLabel.font = PeelTokens.monoDigits(size: 10.5, weight: .semibold)
+        pillLabel.textColor = .white
+        pillLabel.alignment = .center
+        pillLabel.frame = NSRect(x: 8, y: 5, width: 212, height: 16)
+        pillWrap.addSubview(pillLabel)
+        hero.addSubview(pillWrap)
+        bg.addSubview(hero)
+
+        // Load high-res QuickLook thumbnail asynchronously
+        let req = QLThumbnailGenerator.Request(
+            fileAt: urls[0],
+            size: CGSize(width: 720, height: 320),
+            scale: NSScreen.main?.backingScaleFactor ?? 2.0,
+            representationTypes: .thumbnail
+        )
+        QLThumbnailGenerator.shared.generateRepresentations(for: req) { [weak self] rep, _, _ in
+            guard let img = rep?.nsImage else { return }
+            DispatchQueue.main.async { self?.previewView?.image = img }
+        }
+
+        // Mode toggle (% vs Exact MB)
+        y -= 34
+        modeSeg = NSSegmentedControl(labels: ["By Percentage (%)", "Target Size (MB)"], trackingMode: .selectOne, target: self, action: #selector(modeChanged))
+        modeSeg.selectedSegment = 0
+        modeSeg.frame = NSRect(x: 16, y: y, width: w - 32, height: 24)
+        bg.addSubview(modeSeg)
 
         // Quick preset chips
         y -= 32
         let chipPcts = [10, 25, 50, 70, 90]
-        let chipW: CGFloat = (w - 36 - 4 * 6) / 5
+        let chipW: CGFloat = (w - 32 - 4 * 6) / 5
         for (i, pct) in chipPcts.enumerated() {
             let b = NSButton(title: "\(pct)%", target: self, action: #selector(chipTapped(_:)))
             b.tag = pct
             b.bezelStyle = .rounded
             b.controlSize = .small
-            b.frame = NSRect(x: 18 + CGFloat(i) * (chipW + 6), y: y, width: chipW, height: 22)
+            b.frame = NSRect(x: 16 + CGFloat(i) * (chipW + 6), y: y, width: chipW, height: 24)
             bg.addSubview(b)
         }
 
-        // Target % Slider
-        y -= 28
+        // Slider + value readout
+        y -= 32
         slider = NSSlider(value: 50, minValue: 10, maxValue: 95, target: self, action: #selector(sliderChanged))
-        slider.frame = NSRect(x: 18, y: y, width: w - 88, height: 20)
+        slider.frame = NSRect(x: 16, y: y, width: w - 102, height: 20)
         bg.addSubview(slider)
 
         pctLabel = NSTextField(labelWithString: "50%")
-        pctLabel.font = .monospacedDigitSystemFont(ofSize: 13, weight: .bold)
+        pctLabel.font = PeelTokens.monoDigits(size: 13, weight: .bold)
         pctLabel.alignment = .right
-        pctLabel.frame = NSRect(x: w - 66, y: y, width: 48, height: 20)
+        pctLabel.frame = NSRect(x: w - 82, y: y + 1, width: 66, height: 20)
         bg.addSubview(pctLabel)
 
-        // Video codec & max resolution selectors
+        mbField = NSTextField(string: String(format: "%.1f", max(0.1, Double(originalBytes) * 0.5 / 1_048_576.0)))
+        mbField.font = PeelTokens.monoDigits(size: 12, weight: .semibold)
+        mbField.alignment = .right
+        mbField.isHidden = true
+        mbField.target = self
+        mbField.action = #selector(mbChanged)
+        mbField.frame = NSRect(x: w - 88, y: y - 1, width: 72, height: 22)
+        bg.addSubview(mbField)
+
+        // Video Codec Segmented Control (includes AV1!) + Max Resolution
         if isVideo {
-            y -= 34
-            let cLbl = NSTextField(labelWithString: "Codec:")
-            cLbl.font = .systemFont(ofSize: 11.5, weight: .medium)
-            cLbl.frame = NSRect(x: 18, y: y + 3, width: 64, height: 18)
-            bg.addSubview(cLbl)
+            y -= 38
+            let cSeg = NSSegmentedControl(labels: ["H.265", "AV1", "WebM", "H.264"], trackingMode: .selectOne, target: nil, action: nil)
+            cSeg.selectedSegment = 0
+            cSeg.frame = NSRect(x: 16, y: y, width: 208, height: 26)
+            bg.addSubview(cSeg)
+            codecSeg = cSeg
 
-            let cPop = NSPopUpButton(frame: NSRect(x: 84, y: y, width: w - 102, height: 24))
-            cPop.addItems(withTitles: [
-                "H.265 / HEVC (Smallest • QuickTime)",
-                "H.264 / MP4 (Most Compatible)",
-                "WebM / VP9 (Web Optimized)",
-            ])
-            bg.addSubview(cPop)
-            codecPopup = cPop
-
-            y -= 30
-            let rLbl = NSTextField(labelWithString: "Max Size:")
-            rLbl.font = .systemFont(ofSize: 11.5, weight: .medium)
-            rLbl.frame = NSRect(x: 18, y: y + 3, width: 64, height: 18)
-            bg.addSubview(rLbl)
-
-            let rPop = NSPopUpButton(frame: NSRect(x: 84, y: y, width: w - 102, height: 24))
-            rPop.addItems(withTitles: ["Keep Original Resolution", "Downscale to 1080p", "Downscale to 720p", "Downscale to 480p"])
+            let rPop = NSPopUpButton(frame: NSRect(x: 232, y: y, width: w - 248, height: 26))
+            rPop.addItems(withTitles: ["Original", "1080p", "720p", "480p"])
             bg.addSubview(rPop)
             resPopup = rPop
         }
 
-        // PDF rasterization warning
         if isPDF {
-            y -= 30
-            let warn = NSTextField(wrappingLabelWithString: "⚠ Rasterizes pages into JPEG images — removes selectable text, links & form fields.")
+            y -= 34
+            let warn = NSTextField(wrappingLabelWithString: "⚠ Rasterizes pages to JPEG — removes selectable text, links & forms.")
             warn.font = .systemFont(ofSize: 10.5, weight: .medium)
-            warn.textColor = PeelFamily.image.accentColor
-            warn.frame = NSRect(x: 18, y: y - 4, width: w - 36, height: 28)
+            warn.textColor = PeelTokens.accentSolid
+            warn.frame = NSRect(x: 16, y: y, width: w - 32, height: 28)
             bg.addSubview(warn)
         }
 
-        // Live "What to Expect" card
-        y -= 60
-        let card = NSView(frame: NSRect(x: 18, y: y, width: w - 36, height: 48))
-        card.wantsLayer = true
-        card.layer?.cornerRadius = 10
-        card.layer?.backgroundColor = NSColor.controlAccentColor.withAlphaComponent(0.08).cgColor
-
-        estimateLabel = NSTextField(labelWithString: "")
-        estimateLabel.font = .monospacedDigitSystemFont(ofSize: 11.5, weight: .semibold)
-        estimateLabel.frame = NSRect(x: 12, y: 24, width: w - 60, height: 16)
-        card.addSubview(estimateLabel)
+        // Bottom bar: quality note + Solar Tangerine primary button
+        let sep = NSBox(frame: NSRect(x: 16, y: 54, width: w - 32, height: 1))
+        sep.boxType = .separator
+        bg.addSubview(sep)
 
         qualityLabel = NSTextField(labelWithString: "")
-        qualityLabel.font = .systemFont(ofSize: 10.5, weight: .regular)
+        qualityLabel.font = .systemFont(ofSize: 10.5, weight: .medium)
         qualityLabel.textColor = .secondaryLabelColor
-        qualityLabel.frame = NSRect(x: 12, y: 6, width: w - 60, height: 16)
-        card.addSubview(qualityLabel)
-        bg.addSubview(card)
-
-        // Footer buttons
-        let cancelBtn = NSButton(title: "Cancel", target: self, action: #selector(handleCancel))
-        cancelBtn.bezelStyle = .rounded
-        cancelBtn.keyEquivalent = "\u{1b}"
-        cancelBtn.frame = NSRect(x: 18, y: 14, width: 88, height: 28)
-        bg.addSubview(cancelBtn)
+        qualityLabel.lineBreakMode = .byTruncatingTail
+        qualityLabel.frame = NSRect(x: 16, y: 20, width: w - 188, height: 16)
+        bg.addSubview(qualityLabel)
 
         confirmBtn = NSButton(title: "Shrink", target: self, action: #selector(handleConfirm))
         confirmBtn.bezelStyle = .rounded
+        confirmBtn.bezelColor = PeelTokens.accentSolid
+        confirmBtn.contentTintColor = .white
         confirmBtn.keyEquivalent = "\r"
-        confirmBtn.frame = NSRect(x: w - 184, y: 14, width: 166, height: 28)
+        confirmBtn.frame = NSRect(x: w - 168, y: 14, width: 152, height: 28)
         bg.addSubview(confirmBtn)
 
         p.contentView = bg
@@ -210,46 +237,70 @@ final class ShrinkSheetController {
         }
     }
 
+    @objc private func modeChanged() {
+        targetInMB = (modeSeg.selectedSegment == 1)
+        pctLabel.isHidden = targetInMB
+        mbField.isHidden = !targetInMB
+        slider.isHidden = targetInMB
+        updateReadout()
+    }
+
     @objc private func chipTapped(_ sender: NSButton) {
+        modeSeg.selectedSegment = 0
+        targetInMB = false
+        pctLabel.isHidden = false
+        mbField.isHidden = true
+        slider.isHidden = false
         slider.integerValue = sender.tag
         updateReadout()
     }
 
-    @objc private func sliderChanged() {
-        updateReadout()
+    @objc private func sliderChanged() { updateReadout() }
+    @objc private func mbChanged() { updateReadout() }
+
+    private func computedTarget() -> (pct: Int, bytes: Int64) {
+        if targetInMB {
+            let mb = max(0.05, Double(mbField.stringValue) ?? 1.0)
+            let bytes = max(1024, Int64(mb * 1_048_576.0))
+            let pct = Int(max(5, min(98, (Double(bytes) / Double(originalBytes) * 100.0).rounded())))
+            return (pct, bytes)
+        } else {
+            let pct = slider.integerValue
+            let bytes = max(1024, Int64(Double(originalBytes) * Double(pct) / 100.0))
+            return (pct, bytes)
+        }
     }
 
     private func updateReadout() {
-        let pct = slider.integerValue
+        let (pct, estBytes) = computedTarget()
         pctLabel.stringValue = "\(pct)%"
-        let estBytes = max(1024, Int64(Double(originalBytes) * Double(pct) / 100.0))
+        let origStr = ByteCountFormatter.string(fromByteCount: originalBytes, countStyle: .file)
         let estStr = ByteCountFormatter.string(fromByteCount: estBytes, countStyle: .file)
-        let saved = 100 - pct
-        estimateLabel.stringValue = "Est. output: ~\(estStr)  (-\(saved)% smaller)"
+        let saved = max(0, 100 - pct)
+
+        pillLabel.stringValue = "\(origStr)  →  ~\(estStr) (-\(saved)%)"
         confirmBtn.title = "Shrink to ~\(estStr)"
 
-        let hit: String
         if pct >= 80 {
-            hit = "● Virtually indistinguishable — safe for archiving"
+            qualityLabel.stringValue = "● Virtually lossless"
         } else if pct >= 55 {
-            hit = "● Minimal loss — crisp on Retina displays"
+            qualityLabel.stringValue = "● Minimal loss — crisp"
         } else if pct >= 35 {
-            hit = "● Slight softening in fine detail / fast motion"
+            qualityLabel.stringValue = "● Slight softening"
         } else if pct >= 18 {
-            hit = "● Noticeable compression — good for chat/email"
+            qualityLabel.stringValue = "● Noticeable (chat/web)"
         } else {
-            hit = "● Heavy compression — best for quick previews"
+            qualityLabel.stringValue = "● Heavy compression"
         }
-        qualityLabel.stringValue = hit
     }
 
     @objc private func handleConfirm() {
-        let pct = slider.integerValue
-        let codec: String? = isVideo ? ["h265", "mp4", "webm"][codecPopup?.indexOfSelectedItem ?? 0] : nil
+        let (pct, bytes) = computedTarget()
+        let codec: String? = isVideo ? ["h265", "av1", "webm", "mp4"][codecSeg?.selectedSegment ?? 0] : nil
         let maxH: Int? = isVideo ? [nil, 1080, 720, 480][resPopup?.indexOfSelectedItem ?? 0] : nil
         let cb = onConfirm
         dismiss()
-        cb?(ShrinkOptions(targetPct: pct, codec: codec, maxHeight: maxH))
+        cb?(ShrinkOptions(targetPct: pct, targetBytes: targetInMB ? bytes : nil, codec: codec, maxHeight: maxH))
     }
 
     @objc private func handleCancel() {
@@ -259,10 +310,7 @@ final class ShrinkSheetController {
     }
 
     func dismiss() {
-        if let m = localKeyMon {
-            NSEvent.removeMonitor(m)
-            localKeyMon = nil
-        }
+        if let m = localKeyMon { NSEvent.removeMonitor(m); localKeyMon = nil }
         panel?.orderOut(nil)
         panel = nil
     }
