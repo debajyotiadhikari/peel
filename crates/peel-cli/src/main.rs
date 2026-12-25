@@ -1,12 +1,18 @@
 use anyhow::{bail, Context, Result};
 use clap::{Parser, Subcommand};
 use core_engine::atomic::{cleanup_orphans, AtomicTempFile};
-use core_engine::matrix::{self, ALL_FORMATS};
+use core_engine::matrix::{self, QualityPreset, ALL_FORMATS};
 use core_engine::probe::probe_file;
 use core_engine::verify::verify_output;
-use core_engine::{ConversionReceipt, Engine, Format};
+use core_engine::{ConversionError, ConversionReceipt, Engine, Format};
+use engine_ffmpeg::ProcessRegistry;
+use serde::Deserialize;
+use serde_json::json;
+use std::collections::HashSet;
+use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::{Arc, Mutex};
 
 #[derive(Parser)]
 #[command(name = "peel", about = "Airtight local macOS file converter in Rust")]
@@ -19,19 +25,51 @@ struct Cli {
 enum Commands {
     /// Convert one or more files with full pre-probe and post-verification
     Convert {
-        /// Input file path(s)
         #[arg(required = true)]
         inputs: Vec<PathBuf>,
 
-        /// Target format (e.g. jpg, png, heic, webp, mp4, mov, mkv, mp3, wav, pdf, srt, vtt, zip, targz)
         #[arg(long)]
         to: String,
 
-        /// Optional output directory (defaults to next to each source file)
+        #[arg(long, default_value = "balanced")]
+        preset: String,
+
         #[arg(long)]
         out_dir: Option<PathBuf>,
 
-        /// Output machine-readable JSON receipts
+        #[arg(long)]
+        json: bool,
+    },
+
+    /// Smart same-format compression (safe non-destructive copy)
+    Compress {
+        #[arg(required = true)]
+        inputs: Vec<PathBuf>,
+
+        #[arg(long, default_value = "compact")]
+        preset: String,
+
+        #[arg(long)]
+        json: bool,
+    },
+
+    /// Strip metadata into a clean verified copy via exiftool
+    StripMetadata {
+        #[arg(required = true)]
+        inputs: Vec<PathBuf>,
+
+        #[arg(long)]
+        json: bool,
+    },
+
+    /// Pack files/directories into a verified ZIP or TAR.GZ archive
+    Archive {
+        #[arg(required = true)]
+        inputs: Vec<PathBuf>,
+
+        #[arg(long, default_value = "zip")]
+        to: String,
+
         #[arg(long)]
         json: bool,
     },
@@ -41,7 +79,7 @@ enum Commands {
         file: PathBuf,
     },
 
-    /// Return valid common target formats for one or more input files (used by Peel.app wheel)
+    /// Return valid common target formats for one or more input files
     Targets {
         #[arg(required = true)]
         inputs: Vec<PathBuf>,
@@ -53,12 +91,17 @@ enum Commands {
     /// Print the full typed conversion matrix
     Matrix,
 
-    /// Verify local engine dependencies (ffmpeg, ffprobe, sips, exiftool)
-    Doctor,
+    /// Verify local engine dependencies
+    Doctor {
+        #[arg(long)]
+        json: bool,
+    },
+
+    /// Run persistent NDJSON daemon over stdin/stdout (used by Peel.app)
+    Serve,
 
     /// Stop active peel jobs and clean up leftover temporary files
     Shutdown {
-        /// Directory to sweep for orphaned .peel-tmp-* files (defaults to current dir)
         #[arg(long)]
         dir: Option<PathBuf>,
     },
@@ -68,16 +111,17 @@ fn main() -> Result<()> {
     let cli = Cli::parse();
 
     match cli.command {
-        Commands::Convert { inputs, to, out_dir, json } => {
+        Commands::Convert { inputs, to, preset, out_dir, json } => {
             let target = Format::from_name(&to)
                 .with_context(|| format!("unknown target format: '{to}'"))?;
+            let q = QualityPreset::from_name(&preset)
+                .with_context(|| format!("unknown preset: '{preset}' (use max, balanced, compact)"))?;
 
             let mut receipts = Vec::new();
             let mut failed = 0usize;
-
             for input in &inputs {
-                match run_conversion(input, target, out_dir.as_deref()) {
-                    Ok(receipt) => {
+                match run_conversion(input, target, q, out_dir.as_deref(), None, |_| {}) {
+                    Ok((receipt, _)) => {
                         if !json {
                             println!(
                                 "OK  {} -> {} ({:?}, {} bytes, verified)",
@@ -95,13 +139,72 @@ fn main() -> Result<()> {
                     }
                 }
             }
-
             if json {
                 println!("{}", serde_json::to_string_pretty(&receipts)?);
             }
-
             if failed > 0 {
                 bail!("{failed} conversion(s) failed; no broken files were written");
+            }
+        }
+
+        Commands::Compress { inputs, preset, json } => {
+            let q = QualityPreset::from_name(&preset).unwrap_or(QualityPreset::Compact);
+            let mut receipts = Vec::new();
+            let mut failed = 0usize;
+            for input in &inputs {
+                match run_compress(input, q, None, |_| {}) {
+                    Ok((receipt, _)) => {
+                        if !json {
+                            println!("OK  {} -> {} ({} bytes, verified)", input.display(), receipt.output.display(), receipt.output_bytes);
+                        }
+                        receipts.push(receipt);
+                    }
+                    Err(e) => {
+                        failed += 1;
+                        eprintln!("ERR {}: {e}", input.display());
+                    }
+                }
+            }
+            if json {
+                println!("{}", serde_json::to_string_pretty(&receipts)?);
+            }
+            if failed > 0 {
+                bail!("{failed} compression(s) failed");
+            }
+        }
+
+        Commands::StripMetadata { inputs, json } => {
+            let mut receipts = Vec::new();
+            let mut failed = 0usize;
+            for input in &inputs {
+                match run_strip_metadata(input) {
+                    Ok(path) => {
+                        if !json {
+                            println!("OK  {} -> {} (metadata stripped, verified)", input.display(), path.display());
+                        }
+                        receipts.push(path);
+                    }
+                    Err(e) => {
+                        failed += 1;
+                        eprintln!("ERR {}: {e}", input.display());
+                    }
+                }
+            }
+            if json {
+                println!("{}", serde_json::to_string_pretty(&receipts)?);
+            }
+            if failed > 0 {
+                bail!("{failed} metadata strip(s) failed");
+            }
+        }
+
+        Commands::Archive { inputs, to, json } => {
+            let target = Format::from_name(&to).with_context(|| format!("unknown archive format: '{to}'"))?;
+            let path = run_archive_create(&inputs, target)?;
+            if json {
+                println!("{}", serde_json::to_string(&json!({ "output": path }))?);
+            } else {
+                println!("OK  packed {} item(s) -> {} (verified)", inputs.len(), path.display());
             }
         }
 
@@ -135,12 +238,26 @@ fn main() -> Result<()> {
             }
         }
 
-        Commands::Doctor => {
-            check_bin("ffmpeg", &["-version"], true);
-            check_bin("ffprobe", &["-version"], true);
-            check_bin("cwebp", &["-version"], true);
-            check_bin("/usr/bin/sips", &["--version"], true);
-            check_bin("exiftool", &["-ver"], false);
+        Commands::Doctor { json } => {
+            let checks = run_doctor();
+            if json {
+                println!("{}", serde_json::to_string(&checks)?);
+            } else {
+                for c in checks {
+                    let badge = if c.ok {
+                        "[OK]      "
+                    } else if c.required {
+                        "[MISSING] "
+                    } else {
+                        "[OPTIONAL]"
+                    };
+                    println!("{badge} {} — {}", c.name, c.detail);
+                }
+            }
+        }
+
+        Commands::Serve => {
+            run_serve_loop()?;
         }
 
         Commands::Shutdown { dir } => {
@@ -153,41 +270,411 @@ fn main() -> Result<()> {
     Ok(())
 }
 
-fn run_conversion(src: &Path, target: Format, out_dir: Option<&Path>) -> Result<ConversionReceipt> {
-    // Stage 1: Deep input probe
+// MARK: - Core Operations
+
+fn run_conversion<F>(
+    src: &Path,
+    target: Format,
+    preset: QualityPreset,
+    out_dir: Option<&Path>,
+    registry: Option<&ProcessRegistry>,
+    mut on_progress: F,
+) -> Result<(ConversionReceipt, f64)>
+where
+    F: FnMut(engine_ffmpeg::ProgressEvent),
+{
     let info = probe_file(src)?;
-
-    // Stage 2: Explicit compatibility plan
-    let plan = matrix::plan(info.format, target)?;
-
-    // Stage 3: Atomic temp file in SAME directory as destination
+    let plan = matrix::plan_with_preset(info.format, target, preset)?;
     let tmp = AtomicTempFile::new(src, target, out_dir)?;
 
-    // Execute via routed engine
     match plan.engine {
-        Engine::Ffmpeg => engine_ffmpeg::convert(&plan, src, tmp.temp_path())?,
+        Engine::Ffmpeg => engine_ffmpeg::convert_with_progress(&plan, src, tmp.temp_path(), registry, &mut on_progress)?,
         Engine::MacosNative => engine_macos::convert(&plan, src, tmp.temp_path())?,
         Engine::PureRust => engine_pure::convert(&plan, src, tmp.temp_path())?,
     }
 
-    // Stage 4: Mandatory verification gate (if this fails, AtomicTempFile::drop deletes temp)
     let output_bytes = verify_output(tmp.temp_path(), target)?;
-
-    // Stage 5: Atomic commit
+    if target == Format::Pdf {
+        engine_macos::verify_pdf_native(tmp.temp_path())?;
+    }
     let final_path = tmp.commit()?;
+    let savings_pct = compute_savings(info.size_bytes, output_bytes);
 
-    Ok(ConversionReceipt {
-        source: src.to_path_buf(),
-        output: final_path,
-        source_format: info.format,
-        target_format: target,
-        engine: plan.engine,
-        output_bytes,
-        verified: true,
-    })
+    Ok((
+        ConversionReceipt {
+            source: src.to_path_buf(),
+            output: final_path,
+            source_format: info.format,
+            target_format: target,
+            engine: plan.engine,
+            output_bytes,
+            verified: true,
+        },
+        savings_pct,
+    ))
 }
 
-fn check_bin(name: &str, args: &[&str], required: bool) {
+fn run_compress<F>(
+    src: &Path,
+    preset: QualityPreset,
+    registry: Option<&ProcessRegistry>,
+    mut on_progress: F,
+) -> Result<(ConversionReceipt, f64)>
+where
+    F: FnMut(engine_ffmpeg::ProgressEvent),
+{
+    let info = probe_file(src)?;
+    let plan = matrix::compression_plan(info.format, preset)?;
+    let stem = src.file_stem().and_then(|s| s.to_str()).unwrap_or("file");
+    let synthetic = src.with_file_name(format!("{stem}-compressed.{}", info.format.ext()));
+    let tmp = AtomicTempFile::new(&synthetic, info.format, src.parent())?;
+
+    match plan.engine {
+        Engine::Ffmpeg => engine_ffmpeg::convert_with_progress(&plan, src, tmp.temp_path(), registry, &mut on_progress)?,
+        Engine::MacosNative => engine_macos::convert(&plan, src, tmp.temp_path())?,
+        Engine::PureRust => bail!("compression not supported for {:?}", info.format),
+    }
+
+    let output_bytes = verify_output(tmp.temp_path(), info.format)?;
+    let final_path = tmp.commit()?;
+    let savings_pct = compute_savings(info.size_bytes, output_bytes);
+
+    Ok((
+        ConversionReceipt {
+            source: src.to_path_buf(),
+            output: final_path,
+            source_format: info.format,
+            target_format: info.format,
+            engine: plan.engine,
+            output_bytes,
+            verified: true,
+        },
+        savings_pct,
+    ))
+}
+
+fn run_strip_metadata(src: &Path) -> Result<PathBuf> {
+    let info = probe_file(src)?;
+    let stem = src.file_stem().and_then(|s| s.to_str()).unwrap_or("file");
+    let synthetic = src.with_file_name(format!("{stem}-clean.{}", info.format.ext()));
+    let tmp = AtomicTempFile::new(&synthetic, info.format, src.parent())?;
+
+    let out = Command::new(engine_ffmpeg::find_bin("exiftool"))
+        .arg("-all=")
+        .arg("-o")
+        .arg(tmp.temp_path())
+        .arg(src)
+        .output()
+        .context("failed to launch exiftool")?;
+
+    if !out.status.success() {
+        return Err(ConversionError::EngineFailed {
+            engine: "exiftool",
+            detail: String::from_utf8_lossy(&out.stderr).trim().to_string(),
+        }
+        .into());
+    }
+
+    verify_output(tmp.temp_path(), info.format)?;
+    Ok(tmp.commit()?)
+}
+
+fn run_archive_create(inputs: &[PathBuf], target: Format) -> Result<PathBuf> {
+    if !matches!(target, Format::Zip | Format::TarGz) {
+        bail!("archive creation supports zip or tar.gz");
+    }
+    let first = inputs.first().context("no input files provided")?;
+    let base_name = if inputs.len() == 1 {
+        first.file_stem().and_then(|s| s.to_str()).unwrap_or("archive").to_string()
+    } else {
+        "Archive".to_string()
+    };
+    let parent = first.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or_else(|| Path::new("."));
+    let synthetic = parent.join(format!("{base_name}.{}", target.ext()));
+    let tmp = AtomicTempFile::new(&synthetic, target, Some(parent))?;
+
+    engine_pure::create_archive(inputs, tmp.temp_path(), target)?;
+    verify_output(tmp.temp_path(), target)?;
+    Ok(tmp.commit()?)
+}
+
+fn compute_savings(src_bytes: u64, dst_bytes: u64) -> f64 {
+    if src_bytes == 0 {
+        return 0.0;
+    }
+    ((src_bytes as f64 - dst_bytes as f64) / src_bytes as f64) * 100.0
+}
+
+// MARK: - Persistent NDJSON Daemon (`peel serve`)
+
+#[derive(Debug, Deserialize)]
+struct ServeRequest {
+    id: u64,
+    cmd: String,
+    #[serde(default)]
+    paths: Vec<PathBuf>,
+    to: Option<String>,
+    preset: Option<String>,
+}
+
+fn emit_json(writer: &Arc<Mutex<std::io::Stdout>>, value: serde_json::Value) {
+    if let Ok(mut out) = writer.lock() {
+        let _ = writeln!(out, "{value}");
+        let _ = out.flush();
+    }
+}
+
+fn run_serve_loop() -> Result<()> {
+    let stdout = Arc::new(Mutex::new(std::io::stdout()));
+    let registry = ProcessRegistry::default();
+    let touched_dirs: Arc<Mutex<HashSet<PathBuf>>> = Arc::new(Mutex::new(HashSet::new()));
+
+    let stdin = std::io::stdin();
+    for line in BufReader::new(stdin.lock()).lines().map_while(Result::ok) {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let req: ServeRequest = match serde_json::from_str(trimmed) {
+            Ok(r) => r,
+            Err(e) => {
+                emit_json(&stdout, json!({ "id": 0, "event": "error", "detail": format!("bad json: {e}") }));
+                continue;
+            }
+        };
+
+        // Record directories so shutdown always sweeps any leftover temp files
+        if let Ok(mut dirs) = touched_dirs.lock() {
+            for p in &req.paths {
+                if let Some(parent) = p.parent().filter(|d| !d.as_os_str().is_empty()) {
+                    dirs.insert(parent.to_path_buf());
+                }
+            }
+        }
+
+        match req.cmd.as_str() {
+            "ping" => {
+                emit_json(&stdout, json!({ "id": req.id, "event": "pong" }));
+            }
+
+            "doctor" => {
+                emit_json(&stdout, json!({ "id": req.id, "event": "doctor", "checks": run_doctor() }));
+            }
+
+            "cancel" => {
+                registry.kill_all();
+                emit_json(&stdout, json!({ "id": req.id, "event": "cancelled" }));
+            }
+
+            "shutdown" => {
+                registry.kill_all();
+                let mut removed = 0usize;
+                if let Ok(dirs) = touched_dirs.lock() {
+                    for d in dirs.iter() {
+                        removed += cleanup_orphans(d);
+                    }
+                }
+                emit_json(&stdout, json!({ "id": req.id, "event": "shutdown_ack", "removed_tmp": removed }));
+                break;
+            }
+
+            "probe_targets" => {
+                let mut formats = Vec::new();
+                let mut total_bytes = 0u64;
+                let mut err_msg: Option<String> = None;
+                for p in &req.paths {
+                    match probe_file(p) {
+                        Ok(info) => {
+                            total_bytes += info.size_bytes;
+                            formats.push(info.format);
+                        }
+                        Err(e) => {
+                            err_msg = Some(e.to_string());
+                            break;
+                        }
+                    }
+                }
+                if let Some(detail) = err_msg {
+                    emit_json(&stdout, json!({ "id": req.id, "event": "failed", "stage": "probe", "detail": detail }));
+                } else {
+                    let common = matrix::common_targets(&formats);
+                    let src_exts: Vec<&str> = formats.iter().map(|f| f.ext()).collect();
+                    let target_exts: Vec<&str> = common.iter().map(|f| f.ext()).collect();
+                    emit_json(
+                        &stdout,
+                        json!({
+                            "id": req.id,
+                            "event": "targets",
+                            "source_formats": src_exts,
+                            "formats": target_exts,
+                            "total_bytes": total_bytes,
+                            "count": req.paths.len()
+                        }),
+                    );
+                }
+            }
+
+            "convert" => {
+                let out = stdout.clone();
+                let reg = registry.clone();
+                std::thread::spawn(move || {
+                    let Some(to_raw) = req.to.as_deref() else {
+                        emit_json(&out, json!({ "id": req.id, "event": "failed", "stage": "args", "detail": "missing 'to'" }));
+                        return;
+                    };
+                    let Some(target) = Format::from_name(to_raw) else {
+                        emit_json(&out, json!({ "id": req.id, "event": "failed", "stage": "args", "detail": format!("unknown format '{to_raw}'") }));
+                        return;
+                    };
+                    let preset = req.preset.as_deref().and_then(QualityPreset::from_name).unwrap_or_default();
+                    let total = req.paths.len().max(1);
+                    emit_json(&out, json!({ "id": req.id, "event": "started", "count": total, "to": target.ext() }));
+
+                    let mut completed = Vec::new();
+                    for (idx, p) in req.paths.iter().enumerate() {
+                        let base_pct = (idx as f32 / total as f32) * 100.0;
+                        let span_pct = 100.0 / total as f32;
+                        let res = run_conversion(p, target, preset, None, Some(&reg), |ev| {
+                            let pct = base_pct + (ev.percent / 100.0) * span_pct;
+                            emit_json(&out, json!({
+                                "id": req.id,
+                                "event": "progress",
+                                "pct": pct,
+                                "speed": ev.speed,
+                                "eta_secs": ev.eta_secs
+                            }));
+                        });
+                        match res {
+                            Ok((receipt, savings_pct)) => {
+                                emit_json(&out, json!({ "id": req.id, "event": "verifying", "stage": "committed" }));
+                                completed.push(json!({ "receipt": receipt, "savings_pct": savings_pct }));
+                            }
+                            Err(e) => {
+                                emit_json(&out, json!({ "id": req.id, "event": "failed", "stage": "convert", "detail": e.to_string() }));
+                                return;
+                            }
+                        }
+                    }
+                    emit_json(&out, json!({ "id": req.id, "event": "completed", "items": completed }));
+                });
+            }
+
+            "compress" => {
+                let out = stdout.clone();
+                let reg = registry.clone();
+                std::thread::spawn(move || {
+                    let preset = req.preset.as_deref().and_then(QualityPreset::from_name).unwrap_or(QualityPreset::Compact);
+                    emit_json(&out, json!({ "id": req.id, "event": "started", "count": req.paths.len(), "to": "compressed" }));
+                    let mut completed = Vec::new();
+                    for p in &req.paths {
+                        match run_compress(p, preset, Some(&reg), |ev| {
+                            emit_json(&out, json!({ "id": req.id, "event": "progress", "pct": ev.percent, "speed": ev.speed, "eta_secs": ev.eta_secs }));
+                        }) {
+                            Ok((receipt, savings_pct)) => {
+                                completed.push(json!({ "receipt": receipt, "savings_pct": savings_pct }));
+                            }
+                            Err(e) => {
+                                emit_json(&out, json!({ "id": req.id, "event": "failed", "stage": "compress", "detail": e.to_string() }));
+                                return;
+                            }
+                        }
+                    }
+                    emit_json(&out, json!({ "id": req.id, "event": "completed", "items": completed }));
+                });
+            }
+
+            "strip_metadata" => {
+                let out = stdout.clone();
+                std::thread::spawn(move || {
+                    emit_json(&out, json!({ "id": req.id, "event": "started", "count": req.paths.len(), "to": "clean" }));
+                    let mut completed = Vec::new();
+                    for p in &req.paths {
+                        match run_strip_metadata(p) {
+                            Ok(path) => {
+                                let bytes = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+                                completed.push(json!({
+                                    "receipt": {
+                                        "source": p,
+                                        "output": path,
+                                        "output_bytes": bytes,
+                                        "engine": "exiftool",
+                                        "verified": true
+                                    },
+                                    "savings_pct": 0.0
+                                }));
+                            }
+                            Err(e) => {
+                                emit_json(&out, json!({ "id": req.id, "event": "failed", "stage": "strip_metadata", "detail": e.to_string() }));
+                                return;
+                            }
+                        }
+                    }
+                    emit_json(&out, json!({ "id": req.id, "event": "completed", "items": completed }));
+                });
+            }
+
+            "archive_create" => {
+                let out = stdout.clone();
+                std::thread::spawn(move || {
+                    let target = req.to.as_deref().and_then(Format::from_name).unwrap_or(Format::Zip);
+                    emit_json(&out, json!({ "id": req.id, "event": "started", "count": req.paths.len(), "to": target.ext() }));
+                    match run_archive_create(&req.paths, target) {
+                        Ok(path) => {
+                            let bytes = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+                            emit_json(&out, json!({
+                                "id": req.id,
+                                "event": "completed",
+                                "items": [{
+                                    "receipt": {
+                                        "source": req.paths.first(),
+                                        "output": path,
+                                        "output_bytes": bytes,
+                                        "engine": "purerust",
+                                        "verified": true
+                                    },
+                                    "savings_pct": 0.0
+                                }]
+                            }));
+                        }
+                        Err(e) => {
+                            emit_json(&out, json!({ "id": req.id, "event": "failed", "stage": "archive", "detail": e.to_string() }));
+                        }
+                    }
+                });
+            }
+
+            other => {
+                emit_json(&stdout, json!({ "id": req.id, "event": "failed", "stage": "cmd", "detail": format!("unknown cmd '{other}'") }));
+            }
+        }
+    }
+
+    // Ensure child FFmpeg processes never outlive stdin EOF
+    registry.kill_all();
+    Ok(())
+}
+
+// MARK: - Doctor
+
+#[derive(serde::Serialize)]
+struct DoctorCheck {
+    name: String,
+    ok: bool,
+    required: bool,
+    detail: String,
+}
+
+fn run_doctor() -> Vec<DoctorCheck> {
+    vec![
+        check_bin("ffmpeg", &["-version"], true),
+        check_bin("ffprobe", &["-version"], true),
+        check_bin("cwebp", &["-version"], true),
+        check_bin("/usr/bin/sips", &["--version"], true),
+        check_bin("exiftool", &["-ver"], false),
+    ]
+}
+
+fn check_bin(name: &str, args: &[&str], required: bool) -> DoctorCheck {
     let resolved = if name.starts_with('/') {
         PathBuf::from(name)
     } else {
@@ -201,14 +688,18 @@ fn check_bin(name: &str, args: &[&str], required: bool) {
                 .unwrap_or("ok")
                 .trim()
                 .to_string();
-            println!("[OK]      {name} — {first}");
-        }
-        _ => {
-            if required {
-                println!("[MISSING] {name} (required — run `brew install ffmpeg` if ffmpeg/ffprobe)");
-            } else {
-                println!("[OPTIONAL] {name} not found (recommended for full metadata stripping)");
+            DoctorCheck {
+                name: name.to_string(),
+                ok: true,
+                required,
+                detail: first,
             }
         }
+        _ => DoctorCheck {
+            name: name.to_string(),
+            ok: false,
+            required,
+            detail: "not found".to_string(),
+        },
     }
 }

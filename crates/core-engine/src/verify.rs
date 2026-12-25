@@ -32,13 +32,14 @@ pub fn verify_output(path: &Path, expected: Format) -> Result<u64, ConversionErr
     })?;
 
     if detected.format != expected {
-        // Allow ISO-BMFF container overlap between MP4/MOV/M4A if extension differs
         let compatible = matches!(
             (detected.format, expected),
             (Format::Mp4, Format::Mov)
                 | (Format::Mov, Format::Mp4)
                 | (Format::Mp4, Format::M4a)
                 | (Format::M4a, Format::Mp4)
+                | (Format::Webm, Format::Mkv)
+                | (Format::Mkv, Format::Webm)
         );
         if !compatible {
             return Err(ConversionError::VerificationFailed {
@@ -97,9 +98,15 @@ fn verify_archive(path: &Path, expected: Format) -> Result<(), ConversionError> 
                 stage: "tar_integrity",
                 detail: e.to_string(),
             })? {
-                entry.map_err(|e| ConversionError::VerificationFailed {
+                let mut e = entry.map_err(|err| ConversionError::VerificationFailed {
                     stage: "tar_entry",
-                    detail: e.to_string(),
+                    detail: err.to_string(),
+                })?;
+                std::io::copy(&mut e, &mut std::io::sink()).map_err(|err| {
+                    ConversionError::VerificationFailed {
+                        stage: "tar_payload",
+                        detail: err.to_string(),
+                    }
                 })?;
             }
         }
@@ -110,9 +117,15 @@ fn verify_archive(path: &Path, expected: Format) -> Result<(), ConversionError> 
                 stage: "targz_integrity",
                 detail: e.to_string(),
             })? {
-                entry.map_err(|e| ConversionError::VerificationFailed {
+                let mut e = entry.map_err(|err| ConversionError::VerificationFailed {
                     stage: "targz_entry",
-                    detail: e.to_string(),
+                    detail: err.to_string(),
+                })?;
+                std::io::copy(&mut e, &mut std::io::sink()).map_err(|err| {
+                    ConversionError::VerificationFailed {
+                        stage: "targz_payload",
+                        detail: err.to_string(),
+                    }
                 })?;
             }
         }
@@ -126,25 +139,79 @@ fn verify_subtitle(path: &Path, expected: Format) -> Result<(), ConversionError>
         stage: "utf8",
         detail: e.to_string(),
     })?;
-    let trimmed = text.trim_start_matches('\u{feff}').trim_start();
-    match expected {
-        Format::Vtt => {
-            if !trimmed.starts_with("WEBVTT") {
+    let trimmed = text.trim_start_matches('\u{feff}').replace("\r\n", "\n");
+    let stripped = trimmed.trim_start();
+
+    if expected == Format::Vtt && !stripped.starts_with("WEBVTT") {
+        return Err(ConversionError::VerificationFailed {
+            stage: "vtt_header",
+            detail: "missing WEBVTT header".to_string(),
+        });
+    }
+
+    let mut last_start_ms: Option<u64> = None;
+    let mut cue_count = 0usize;
+
+    for line in stripped.lines() {
+        let Some((left, right)) = line.split_once("-->") else {
+            continue;
+        };
+        let start_tok = left.trim();
+        let end_tok = right.split_whitespace().next().unwrap_or("");
+        let start_ms = parse_ts_ms(start_tok, expected == Format::Vtt).ok_or_else(|| {
+            ConversionError::VerificationFailed {
+                stage: "subtitle_timestamp",
+                detail: format!("invalid start timestamp: '{start_tok}'"),
+            }
+        })?;
+        let end_ms = parse_ts_ms(end_tok, expected == Format::Vtt).ok_or_else(|| {
+            ConversionError::VerificationFailed {
+                stage: "subtitle_timestamp",
+                detail: format!("invalid end timestamp: '{end_tok}'"),
+            }
+        })?;
+        if end_ms < start_ms {
+            return Err(ConversionError::VerificationFailed {
+                stage: "subtitle_order",
+                detail: format!("cue ends before it starts: {start_tok} --> {end_tok}"),
+            });
+        }
+        if let Some(prev) = last_start_ms {
+            if start_ms < prev {
                 return Err(ConversionError::VerificationFailed {
-                    stage: "vtt_header",
-                    detail: "missing WEBVTT header".to_string(),
+                    stage: "subtitle_monotonic",
+                    detail: format!("non-monotonic cue timing near '{start_tok}'"),
                 });
             }
         }
-        Format::Srt => {
-            if !trimmed.contains("-->") {
-                return Err(ConversionError::VerificationFailed {
-                    stage: "srt_cues",
-                    detail: "missing cue timing separator '-->'".to_string(),
-                });
-            }
-        }
-        _ => {}
+        last_start_ms = Some(start_ms);
+        cue_count += 1;
+    }
+
+    if cue_count == 0 {
+        return Err(ConversionError::VerificationFailed {
+            stage: "subtitle_empty",
+            detail: "no valid subtitle cues found".to_string(),
+        });
     }
     Ok(())
+}
+
+fn parse_ts_ms(tok: &str, allow_dot_and_short: bool) -> Option<u64> {
+    let sep = if allow_dot_and_short { '.' } else { ',' };
+    let (hms, ms_str) = tok.split_once(sep)?;
+    if ms_str.len() != 3 || !ms_str.chars().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    let ms: u64 = ms_str.parse().ok()?;
+    let parts: Vec<&str> = hms.split(':').collect();
+    let (h, m, s) = match parts.as_slice() {
+        [hh, mm, ss] => (hh.parse::<u64>().ok()?, mm.parse::<u64>().ok()?, ss.parse::<u64>().ok()?),
+        [mm, ss] if allow_dot_and_short => (0, mm.parse::<u64>().ok()?, ss.parse::<u64>().ok()?),
+        _ => return None,
+    };
+    if m >= 60 || s >= 60 {
+        return None;
+    }
+    Some(((h * 3600) + (m * 60) + s) * 1000 + ms)
 }

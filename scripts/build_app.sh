@@ -2,29 +2,55 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-APP_DIR="$ROOT/build/Peel.app"
+BUILD="$ROOT/build"
+APP_DIR="$BUILD/Peel.app"
 CONTENTS="$APP_DIR/Contents"
 MACOS="$CONTENTS/MacOS"
+RESOURCES="$CONTENTS/Resources"
 
-echo "==> 1/4 Building Rust engine (peel CLI) in release mode..."
+echo "==> 1/5 Building Rust engine (peel + peel serve) in release mode..."
 cargo build --manifest-path "$ROOT/Cargo.toml" --workspace --release
 
-echo "==> 2/4 Creating Peel.app bundle..."
-rm -rf "$APP_DIR"
-mkdir -p "$MACOS" "$CONTENTS/Resources"
-cp "$ROOT/target/release/peel" "$MACOS/peel"
-chmod +x "$MACOS/peel"
+echo "==> 2/5 Ensuring procedural AppIcon.icns..."
+mkdir -p "$BUILD"
+if [ ! -f "$BUILD/AppIcon.icns" ]; then
+  swift "$ROOT/scripts/generate_icon.swift" "$BUILD/AppIcon.icns"
+fi
 
-echo "==> 3/4 Compiling native SwiftUI radial wheel app..."
-swiftc \
-  -O \
+echo "==> 3/5 Compiling peel-native helper (ImageIO / CoreGraphics / PDFKit / Vision)..."
+swiftc -O \
   -framework AppKit \
+  -framework CoreGraphics \
+  -framework CoreImage \
+  -framework ImageIO \
+  -framework PDFKit \
+  -framework UniformTypeIdentifiers \
+  -framework Vision \
+  "$ROOT/macos-ui/peel-native.swift" \
+  -o "$BUILD/peel-native"
+
+echo "==> 4/5 Compiling Peel.app (Optical Glass Dual-Ring UI)..."
+rm -rf "$APP_DIR"
+mkdir -p "$MACOS" "$RESOURCES"
+cp "$ROOT/target/release/peel" "$MACOS/peel"
+cp "$BUILD/peel-native" "$MACOS/peel-native"
+cp "$BUILD/AppIcon.icns" "$RESOURCES/AppIcon.icns"
+chmod +x "$MACOS/peel" "$MACOS/peel-native"
+
+swiftc -O \
+  -framework AppKit \
+  -framework ApplicationServices \
+  -framework QuickLookThumbnailing \
+  -framework QuickLookUI \
   -framework SwiftUI \
   -framework UniformTypeIdentifiers \
+  "$ROOT/macos-ui/PeelTheme.swift" \
+  "$ROOT/macos-ui/PeelIPC.swift" \
+  "$ROOT/macos-ui/PeelWheelView.swift" \
   "$ROOT/macos-ui/PeelApp.swift" \
   -o "$MACOS/PeelApp"
 
-echo "==> 4/4 Writing Info.plist..."
+echo "==> 5/5 Writing Info.plist..."
 cat > "$CONTENTS/Info.plist" <<'EOF'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -38,6 +64,8 @@ cat > "$CONTENTS/Info.plist" <<'EOF'
     <string>Peel</string>
     <key>CFBundleDisplayName</key>
     <string>Peel</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
@@ -54,5 +82,8 @@ cat > "$CONTENTS/Info.plist" <<'EOF'
 </plist>
 EOF
 
+codesign --force --deep --sign - "$APP_DIR" >/dev/null 2>&1 || true
+
 echo "==> Built: $APP_DIR"
+ls -lh "$MACOS" "$RESOURCES"
 echo "    Launch with: open \"$APP_DIR\""

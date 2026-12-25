@@ -1,4 +1,5 @@
 use crate::{ConversionError, Format};
+use flate2::read::GzDecoder;
 use serde::{Deserialize, Serialize};
 use std::fs::File;
 use std::io::Read;
@@ -14,12 +15,15 @@ pub struct ProbeInfo {
 
 /// Detect the real format of a file using magic bytes + lightweight header parsing.
 /// Never trusts the filename extension blindly (only uses it as a disambiguator
-/// for identical container families like MOV/MP4/M4A or TAR/SRT/VTT).
+/// for identical container families like MOV/MP4/M4A).
 pub fn probe_file(path: &Path) -> Result<ProbeInfo, ConversionError> {
     if !path.exists() {
         return Err(ConversionError::NotFound(path.to_path_buf()));
     }
     let meta = std::fs::metadata(path)?;
+    if meta.is_dir() {
+        return Err(ConversionError::UnknownFormat(path.to_path_buf()));
+    }
     if meta.len() == 0 {
         return Err(ConversionError::EmptyFile(path.to_path_buf()));
     }
@@ -49,7 +53,14 @@ pub fn probe_file(path: &Path) -> Result<ProbeInfo, ConversionError> {
             "application/pdf" => Some(Format::Pdf),
             "application/zip" => Some(Format::Zip),
             "application/x-tar" => Some(Format::Tar),
-            "application/gzip" => Some(Format::TarGz),
+            "application/gzip" => {
+                // Distinguish .tar.gz from a standalone .gz payload by peeking for TAR `ustar` magic.
+                if is_tar_gz(path) {
+                    Some(Format::TarGz)
+                } else {
+                    None
+                }
+            }
             "video/mp4" => match ext_hint.as_str() {
                 "m4a" => Some(Format::M4a),
                 "mov" => Some(Format::Mov),
@@ -80,7 +91,7 @@ pub fn probe_file(path: &Path) -> Result<ProbeInfo, ConversionError> {
         }
     }
 
-    // 2. Check ISO-BMFF `ftyp` boxes for HEIC variants that older magic tables miss
+    // 2. Check ISO-BMFF `ftyp` boxes for HEIC/M4A/MOV variants
     if header.len() >= 12 && &header[4..8] == b"ftyp" {
         let brand = &header[8..12];
         if matches!(brand, b"heic" | b"heix" | b"hevc" | b"hevx" | b"mif1" | b"msf1") {
@@ -131,4 +142,19 @@ pub fn probe_file(path: &Path) -> Result<ProbeInfo, ConversionError> {
     }
 
     Err(ConversionError::UnknownFormat(path.to_path_buf()))
+}
+
+fn is_tar_gz(path: &Path) -> bool {
+    let Ok(f) = File::open(path) else { return false };
+    let mut gz = GzDecoder::new(f);
+    let mut buf = [0u8; 512];
+    let mut total = 0usize;
+    while total < buf.len() {
+        match gz.read(&mut buf[total..]) {
+            Ok(0) => break,
+            Ok(n) => total += n,
+            Err(_) => return false,
+        }
+    }
+    total >= 262 && &buf[257..262] == b"ustar"
 }

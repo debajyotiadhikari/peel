@@ -23,13 +23,9 @@ impl AtomicTempFile {
 
         std::fs::create_dir_all(&parent)?;
 
-        let stem = source
-            .file_stem()
-            .and_then(|s| s.to_str())
-            .filter(|s| !s.is_empty())
-            .unwrap_or("converted");
+        let stem = clean_stem(source);
 
-        let final_path = next_available_path(&parent, stem, target_format.ext());
+        let final_path = next_available_path(&parent, &stem, target_format.ext());
         let temp_name = format!(".peel-tmp-{}.{}", Uuid::new_v4(), target_format.ext());
         let temp_path = parent.join(temp_name);
 
@@ -63,6 +59,24 @@ impl Drop for AtomicTempFile {
             let _ = std::fs::remove_file(&self.temp_path);
         }
     }
+}
+
+/// Strip compound extensions like `.tar.gz` cleanly before computing output filenames.
+pub fn clean_stem(path: &Path) -> String {
+    if let Some(name) = path.file_name().and_then(|s| s.to_str()) {
+        for suffix in [".tar.gz", ".tar.bz2", ".tar.xz"] {
+            if let Some(stripped) = name.strip_suffix(suffix) {
+                if !stripped.is_empty() {
+                    return stripped.to_string();
+                }
+            }
+        }
+    }
+    path.file_stem()
+        .and_then(|s| s.to_str())
+        .filter(|s| !s.is_empty())
+        .unwrap_or("converted")
+        .to_string()
 }
 
 /// Collision-safe naming: `file.ext`, then `file (2).ext`, `file (3).ext`, etc.
