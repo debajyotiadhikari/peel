@@ -10,7 +10,7 @@
     <img src="https://img.shields.io/badge/macOS-13%2B%20Apple%20Silicon-111111?style=flat-square&logo=apple" alt="macOS Apple Silicon" />
     <img src="https://img.shields.io/badge/engine-Rust%20%2B%20Swift-FF5E1A?style=flat-square&logo=rust&logoColor=white" alt="Rust + Swift" />
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-30D158?style=flat-square" alt="MIT License" /></a>
-    <a href="#support-peel"><img src="https://img.shields.io/badge/support-buy%20me%20a%20coffee-FFDD00?style=flat-square&logo=buy-me-a-coffee&logoColor=black" alt="Support Peel" /></a>
+    <a href="https://www.linkedin.com/in/debajyotiadhikari/"><img src="https://img.shields.io/badge/connect-LinkedIn-0A66C2?style=flat-square&logo=linkedin&logoColor=white" alt="Connect on LinkedIn" /></a>
   </p>
 </div>
 
@@ -208,11 +208,9 @@ Click the Peel icon in the top-right menu bar and hit the red <strong>Shut Down<
 
 ---
 
-## Support Peel
+## Built By
 
-If Peel saves you time every day, you're welcome to support ongoing development (completely optional — Peel stays 100% free and open source forever).
-
-- **GitHub Sponsors / Global Cards / UPI QR:** *Coming soon — share your preferred link or QR to enable.*
+Created by **Debajyoti Adhikari** — if Peel helped you or you'd like to share feedback, let's connect on **[LinkedIn](https://www.linkedin.com/in/debajyotiadhikari/)**.
 
 ## Documentation &amp; License
 
