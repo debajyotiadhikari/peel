@@ -10,6 +10,7 @@
     <img src="https://img.shields.io/badge/macOS-13%2B%20Apple%20Silicon-111111?style=flat-square&logo=apple" alt="macOS Apple Silicon" />
     <img src="https://img.shields.io/badge/engine-Rust%20%2B%20Swift-FF5E1A?style=flat-square&logo=rust&logoColor=white" alt="Rust + Swift" />
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-30D158?style=flat-square" alt="MIT License" /></a>
+    <a href="#support-peel"><img src="https://img.shields.io/badge/support-buy%20me%20a%20coffee-FFDD00?style=flat-square&logo=buy-me-a-coffee&logoColor=black" alt="Support Peel" /></a>
   </p>
 </div>
 
@@ -76,8 +77,16 @@ Normally, turning an iPhone `.heic` photo into a `.jpg`, shrinking a huge video 
 - **Subtitles:** Convert `SRT ↔ VTT` cleanly without breaking timestamps, or strip timestamps to **plain `TXT`**.
 - **Archives:** Convert between `ZIP ↔ TAR ↔ TAR.GZ`, pack multiple files/folders, or **safely extract** archives into a clean sibling folder.
 
-- **Smart Tools (`⌘ Tools` — Shown Automatically for Your File Type):** `SHRINK` (with Upload Limit chips `200 KB / 2 MB / 10 MB / 25 MB / %` + signature **peel-back curled corner** preview!), **`NO BG`** (offline background removal to transparent PNG on macOS 14+), **`OCR TEXT`** (offline text grabber for images & PDFs), **`CLEAN`** (strip GPS/metadata), **`SCAN QR`**, **`MUTE`** (lossless video audio removal), **`EXTRACT`**, **`PDF MERGE / SPLIT`**, and **Windows-Clean `ZIP`** (strips `__MACOSX`, `.DS_Store`, `._*`).
-- **Peel Clipboard:** Click **Peel Clipboard** in the menu bar to convert, shrink, OCR, or remove the background from a copied screenshot/image without saving a temp file first.
+### 2. Smart Tools (`⌘ Tools` — Shown Automatically for Your File Type)
+- **Shrink Studio (Video, Photo, Audio & PDF):** Choose **1-click Upload Limit chips** (`200 KB`, `2 MB`, `10 MB`, `25 MB`, `50%`, `75%`) or enter an exact MB target / percentage. Includes live preview with Peel's signature curled corner, `H.265` / `AV1` / `WebM` / `H.264` codec picker, resolution cap, honest PDF rasterization warning, and **Never-Bigger Guard** (refuses to save a bloated output if the file is already optimal).
+- **1-Click Background Removal (`NO BG`):** Offline foreground cutout to transparent PNG using Apple Vision (macOS 14+).
+- **Offline Text Grabber (`OCR TEXT`):** Extracts text from photos, screenshots, and scanned PDFs straight to your clipboard — zero cloud uploads.
+- **Mute Video (Instant & Lossless):** Removes the audio track from any video in a split second with zero re-encoding.
+- **Strip Metadata (`CLEAN`):** Wipes hidden GPS location, camera serial numbers, and timestamps while preserving image rotation and color profile.
+- **Scan QR Code (`SCAN QR`):** Reads QR codes inside any image offline and copies the result to your clipboard.
+- **PDF Merge & Split:** Combine multiple PDFs into one, or split a PDF into individual pages.
+- **Windows-Clean ZIP & Safe Extract:** Strips hidden macOS junk (`.DS_Store`, `__MACOSX`, `._*`) when packing, and safely extracts `ZIP`/`TAR`/`TAR.GZ` (protected against ZipSlip traversal, symlinks, and decompression bombs).
+- **Peel Clipboard:** Click **Peel Clipboard** in the menu bar to convert, shrink, OCR, or remove the background from a copied screenshot or image without saving a temp file first.
 
 ### 3. Quick File Actions (`⌃ Actions` — Works on Any File)
 - **AirDrop** — open macOS AirDrop right with your selected file(s).
@@ -197,18 +206,15 @@ No. By default, Peel always saves a brand-new verified copy right beside your or
 Click the Peel icon in the top-right menu bar and hit the red <strong>Shut Down</strong> button (also in Settings → About). It cancels any active job, sweeps temp files, and exits completely.
 </details>
 
-<details>
-<summary><strong>What's coming next?</strong></summary>
-<ul>
-  <li><strong>v2.1 — Image, PDF &amp; Metadata Studio:</strong> in-app photo adjust/crop/resize/redact/background-frame, visual metadata editor, PDF page organizer &amp; offline OCR.</li>
-  <li><strong>v2.2 — Video &amp; Audio Studio:</strong> trim, split, join, pitch-preserving speed, loudness normalization, bleep &amp; waveform visualizer.</li>
-  <li><strong>v2.3 — Extended Formats:</strong> Markdown, EPUB, XLSX/ODS/CSV/TSV, and optional AVIF / LibreOffice / Ghostscript bridges.</li>
-</ul>
-</details>
-
 ---
+
+## Support Peel
+
+If Peel saves you time every day, you're welcome to support ongoing development (completely optional — Peel stays 100% free and open source forever).
+
+- **GitHub Sponsors / Global Cards / UPI QR:** *Coming soon — share your preferred link or QR to enable.*
 
 ## Documentation &amp; License
 
-- [CHANGELOG.md](CHANGELOG.md) · [ARCHITECTURE.md](ARCHITECTURE.md) · [FORMAT_MATRIX.md](FORMAT_MATRIX.md) · [CONTRIBUTING.md](CONTRIBUTING.md) · [SECURITY.md](SECURITY.md)
-- Built from scratch (clean-room, zero proprietary code/assets). Licensed under [MIT](LICENSE).
+- [CHANGELOG.md](CHANGELOG.md) · [ARCHITECTURE.md](ARCHITECTURE.md) · [FORMAT_MATRIX.md](FORMAT_MATRIX.md) · [CONTRIBUTING.md](CONTRIBUTING.md) · [SECURITY.md](SECURITY.md) · [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)
+- Built from scratch (clean-room, zero proprietary code/assets). Peel is licensed under [MIT](LICENSE); bundled media engines carry their respective upstream licenses in [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
