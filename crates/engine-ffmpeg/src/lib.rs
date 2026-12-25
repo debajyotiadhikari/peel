@@ -650,6 +650,9 @@ where
     }
     let dur = end_secs.map(|e| e - start).unwrap_or_else(|| (src_info.duration_secs.unwrap_or(0.0) - start).max(0.0));
 
+    let mut expected_info = src_info.clone();
+    expected_info.duration_secs = if dur > 0.0 { Some(dur) } else { src_info.duration_secs };
+
     // Attempt 1: Fast lossless stream copy
     let mut cmd = base_ffmpeg_cmd(src);
     cmd.arg("-ss").arg(format!("{start:.3}"));
@@ -662,7 +665,7 @@ where
     }
     cmd.arg(safe_path_arg(dst));
     if run_ffmpeg_spawn(cmd, dur, registry, &mut on_progress).is_ok()
-        && verify_media_output(&src_info, dst, target_format).is_ok()
+        && verify_media_output(&expected_info, dst, target_format).is_ok()
     {
         return Ok(());
     }
@@ -693,7 +696,7 @@ where
     }
     fb.arg(safe_path_arg(dst));
     run_ffmpeg_spawn(fb, dur, registry, &mut on_progress)?;
-    verify_media_output(&src_info, dst, target_format)
+    verify_media_output(&expected_info, dst, target_format)
 }
 
 /// Change video playback speed (0.25x - 4.0x) with pitch-preserving audio.
@@ -736,7 +739,9 @@ where
     cmd.arg(safe_path_arg(dst));
     let expected = (src_info.duration_secs.unwrap_or(0.0) / factor).max(0.0);
     run_ffmpeg_spawn(cmd, expected, registry, &mut on_progress)?;
-    verify_media_output(&src_info, dst, target_format)
+    let mut expected_info = src_info.clone();
+    expected_info.duration_secs = if expected > 0.0 { Some(expected) } else { src_info.duration_secs };
+    verify_media_output(&expected_info, dst, target_format)
 }
 
 /// Extract a full-resolution PNG video frame at `at_secs`.

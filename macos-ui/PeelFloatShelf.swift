@@ -35,6 +35,10 @@ private final class ShelfItemView: NSView, NSDraggingSource {
 
     required init?(coder: NSCoder) { fatalError() }
 
+    override var mouseDownCanMoveWindow: Bool { false }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
     override func draw(_ dirtyRect: NSRect) {
         let card = bounds.insetBy(dx: 4, dy: 3)
         let path = NSBezierPath(roundedRect: card, xRadius: 10, yRadius: 10)
@@ -62,11 +66,38 @@ private final class ShelfItemView: NSView, NSDraggingSource {
             .paragraphStyle: p,
         ]
         name.draw(in: NSRect(x: card.minX + 4, y: card.minY + 4, width: card.width - 8, height: 14), withAttributes: attrs)
+
+        // Small corner remove button (×)
+        let xRect = removeButtonRect()
+        let xBg = NSBezierPath(ovalIn: xRect)
+        NSColor.black.withAlphaComponent(0.55).setFill()
+        xBg.fill()
+        let xAttrs: [NSAttributedString.Key: Any] = [
+            .font: NSFont.systemFont(ofSize: 9.0, weight: .bold),
+            .foregroundColor: NSColor.white,
+        ]
+        let xStr = "×" as NSString
+        let xSize = xStr.size(withAttributes: xAttrs)
+        xStr.draw(at: NSPoint(x: xRect.midX - xSize.width / 2, y: xRect.midY - xSize.height / 2 - 0.5), withAttributes: xAttrs)
+    }
+
+    private func removeButtonRect() -> NSRect {
+        NSRect(x: bounds.maxX - 20, y: bounds.maxY - 18, width: 14, height: 14)
     }
 
     override func mouseDown(with event: NSEvent) {
-        mouseDownPoint = convert(event.locationInWindow, from: nil)
+        let pt = convert(event.locationInWindow, from: nil)
+        if removeButtonRect().insetBy(dx: -3, dy: -3).contains(pt) {
+            onRemove?(url)
+            return
+        }
+        mouseDownPoint = pt
         onSelect?(url)
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        mouseDownPoint = nil
+        window?.makeKey()
     }
 
     override func mouseDragged(with event: NSEvent) {
@@ -74,6 +105,10 @@ private final class ShelfItemView: NSView, NSDraggingSource {
         let cur = convert(event.locationInWindow, from: nil)
         if hypot(cur.x - start.x, cur.y - start.y) < 4 { return }
         mouseDownPoint = nil
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            onRemove?(url)
+            return
+        }
 
         let item = NSDraggingItem(pasteboardWriter: url as NSURL)
         let img = thumbImage ?? NSWorkspace.shared.icon(forFile: url.path)
@@ -103,6 +138,8 @@ final class FloatShelfController: NSObject, @preconcurrency QLPreviewPanelDataSo
     }
 
     func show() {
+        files.removeAll { !FileManager.default.fileExists(atPath: $0.path) }
+        if let sel = selectedURL, !files.contains(sel) { selectedURL = files.first }
         guard !files.isEmpty else { dismiss(); return }
         if panel == nil { buildPanel() }
         rebuildItems()
@@ -189,8 +226,15 @@ final class FloatShelfController: NSObject, @preconcurrency QLPreviewPanelDataSo
             v.isSelected = (url == selectedURL)
             v.onSelect = { [weak self] picked in
                 self?.selectedURL = picked
-                self?.rebuildItems()
-                self?.panel?.makeKeyAndOrderFront(nil)
+                self?.stackView?.arrangedSubviews.compactMap { $0 as? ShelfItemView }.forEach {
+                    $0.isSelected = ($0.url == picked)
+                }
+            }
+            v.onRemove = { [weak self] removed in
+                guard let self else { return }
+                self.files.removeAll { $0 == removed }
+                if self.selectedURL == removed { self.selectedURL = self.files.first }
+                if self.files.isEmpty { self.dismiss() } else { self.rebuildItems() }
             }
             stack.addArrangedSubview(v)
         }

@@ -5,7 +5,7 @@
   <p>A fast, private file converter &amp; utility wheel that lives quietly in your menu bar.<br />No websites. No uploading. No subscriptions. 100% free &amp; offline.</p>
 
   <p>
-    <a href="https://github.com/debajyotiadhikari/peel/releases/download/v2.4.0/Peel-2.4.0-arm64.dmg"><img src="https://img.shields.io/badge/Download-Peel%20v2.4.0%20(.dmg)-FF5E1A?style=for-the-badge&logo=apple&logoColor=white" alt="Download Peel v2.4.0" /></a>
+    <a href="https://github.com/debajyotiadhikari/peel/releases/download/v2.4.1/Peel-2.4.1-arm64.dmg"><img src="https://img.shields.io/badge/Download-Peel%20v2.4.1%20(.dmg)-FF5E1A?style=for-the-badge&logo=apple&logoColor=white" alt="Download Peel v2.4.1" /></a>
     <a href="https://debajyotiadhikari.github.io/peel/"><img src="https://img.shields.io/badge/Visit-Product%20Website-141413?style=for-the-badge" alt="Visit Peel Website" /></a>
   </p>
 
@@ -37,7 +37,11 @@ Turning an iPhone `.heic` photo into a `.jpg`, shrinking a huge video for WhatsA
 
 ---
 
-## How It Works (in 4 Simple Steps)
+## How It Works (4 Ways to Open &amp; Quick Actions)
+
+<p align="center">
+  <img src="docs/assets/mockup-ways-actions.jpg" alt="4 Ways to Open Peel and Quick File Actions" width="100%" />
+</p>
 
 <p align="center">
   <img src="docs/assets/how-it-works.png" alt="How Peel Works — 4 Simple Steps" width="100%" />
@@ -74,10 +78,25 @@ Turning an iPhone `.heic` photo into a `.jpg`, shrinking a huge video for WhatsA
 
 ---
 
-## Everything Included in v2.4.0
+## Everything Included in v2.4.1
 
 <p align="center">
   <img src="docs/assets/peel-toolkit-cards.jpg" alt="Shrink Video, PDF Toolkit, and Audio and Image cards" width="100%" />
+</p>
+
+### Video &amp; Audio Studio
+<p align="center">
+  <img src="docs/assets/mockup-video-audio.jpg" alt="Peel Video and Audio Studio — Trim, Speed, Mute, Snapshot, Normalize, Waveform MP4" width="100%" />
+</p>
+
+### Float Shelf — Pin, Drag to Any App, Space to Preview
+<p align="center">
+  <img src="docs/assets/mockup-float-shelf.jpg" alt="Peel Float Shelf 3-Step Workflow" width="100%" />
+</p>
+
+### Folders, Design &amp; Data Tools
+<p align="center">
+  <img src="docs/assets/mockup-folders-design.jpg" alt="Peel Folders, Design & Data — Scan Folder, Optimize SVG, Inspect PSD, Clean Names, Clean ZIP" width="100%" />
 </p>
 
 ### Convert Almost Anything — **41 Verified Formats & Codecs (300+ Pairs)**
@@ -110,9 +129,9 @@ Turning an iPhone `.heic` photo into a `.jpg`, shrinking a huge video for WhatsA
 ## Install in 10 Seconds
 
 ### Option 1: Download the DMG (Recommended — Nothing Else to Install)
-- Download **[Peel-2.4.0-arm64.dmg](https://github.com/debajyotiadhikari/peel/releases/download/v2.4.0/Peel-2.4.0-arm64.dmg)** (33 MB) and drag Peel to Applications.
+- Download **[Peel-2.4.1-arm64.dmg](https://github.com/debajyotiadhikari/peel/releases/download/v2.4.1/Peel-2.4.1-arm64.dmg)** (33 MB) and drag Peel to Applications.
 - **`ffmpeg`, `ffprobe`, `cwebp`, and `exiftool` are all bundled inside.** No Homebrew, no Terminal setup needed on a brand-new Apple Silicon Mac.
-- Also available as **[Peel-2.4.0-arm64.zip](https://github.com/debajyotiadhikari/peel/releases/download/v2.4.0/Peel-2.4.0-arm64.zip)** (26 MB) or standalone CLI on **[GitHub Releases](https://github.com/debajyotiadhikari/peel/releases/latest)**.
+- Also available as **[Peel-2.4.1-arm64.zip](https://github.com/debajyotiadhikari/peel/releases/download/v2.4.1/Peel-2.4.1-arm64.zip)** (26 MB) or standalone CLI on **[GitHub Releases](https://github.com/debajyotiadhikari/peel/releases/latest)**.
 - *First launch note:* Peel is ad-hoc signed. If macOS warns on a browser download, open **System Settings → Privacy & Security → Open Anyway**, or use Option 2 below.
 
 ### Option 2: One-Line Terminal Installer
@@ -136,10 +155,10 @@ curl -fsSL https://raw.githubusercontent.com/debajyotiadhikari/peel/main/install
 
 ---
 
-## Safe-by-Design Pipeline
+## Privacy &amp; Verification Pipeline
 
 <p align="center">
-  <img src="docs/assets/workflow.jpg" alt="Peel 3-Stage Pipeline — Summon, Verify, Deliver" width="100%" />
+  <img src="docs/assets/mockup-pipeline.jpg" alt="Peel Privacy & Verification Pipeline — Check Header, Temp Write, Verify Output, Save Copy" width="100%" />
 </p>
 
 1. **Header inspection** — checks the real file header instead of trusting extensions.

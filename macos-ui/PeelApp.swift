@@ -883,7 +883,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             alert.accessoryView = stack
             alert.addButton(withTitle: "Trim")
             alert.addButton(withTitle: "Cancel")
-            if alert.runModal() == .alertFirstButtonReturn {
+            if runModalActivated(alert) == .alertFirstButtonReturn {
                 let st = max(0, Double(startF.stringValue) ?? 0)
                 let en = endF.stringValue.trimmingCharacters(in: .whitespaces).isEmpty ? nil : Double(endF.stringValue)
                 summonWheel(mode: .tools, near: lastAnchor, isDrag: false)
@@ -905,7 +905,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             alert.accessoryView = seg
             alert.addButton(withTitle: "Apply")
             alert.addButton(withTitle: "Cancel")
-            if alert.runModal() == .alertFirstButtonReturn {
+            if runModalActivated(alert) == .alertFirstButtonReturn {
                 let factor = [0.5, 1.25, 1.5, 2.0][max(0, min(3, seg.selectedSegment))]
                 summonWheel(mode: .tools, near: lastAnchor, isDrag: false)
                 wheelView.visualState = .converting(pct: 5, speed: "\(factor)×")
@@ -928,7 +928,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case .stampPDF:
             let src = currentURLs[0]
             let stem = src.deletingPathExtension().lastPathComponent
-            let outURL = src.deletingLastPathComponent().appendingPathComponent("\(stem)-stamped.pdf")
+            let outURL = uniqueOutputURL(for: src.deletingLastPathComponent().appendingPathComponent("\(stem)-stamped.pdf"))
             unregisterScopedEscape()
             wheelPanel.orderOut(nil)
             let df = DateFormatter()
@@ -941,9 +941,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             alert.accessoryView = tf
             alert.addButton(withTitle: "Stamp PDF")
             alert.addButton(withTitle: "Cancel")
-            if alert.runModal() == .alertFirstButtonReturn {
+            if runModalActivated(alert) == .alertFirstButtonReturn {
                 let text = tf.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-                summonWheel(mode: .convert, near: lastAnchor, isDrag: false)
+                summonWheel(mode: .tools, near: lastAnchor, isDrag: false)
                 wheelView.visualState = .verifying
                 DispatchQueue.global(qos: .userInitiated).async {
                     let res = PeelIPCClient.runNativeHelper(args: ["watermark-pdf", "--input", src.path, "--output", outURL.path, "--text", text])
@@ -957,12 +957,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     }
                 }
             } else {
-                summonWheel(mode: .convert, near: lastAnchor, isDrag: false)
+                summonWheel(mode: .tools, near: lastAnchor, isDrag: false)
             }
         case .lockPDF:
             let src = currentURLs[0]
             let stem = src.deletingPathExtension().lastPathComponent
-            let outURL = src.deletingLastPathComponent().appendingPathComponent("\(stem)-locked.pdf")
+            let outURL = uniqueOutputURL(for: src.deletingLastPathComponent().appendingPathComponent("\(stem)-locked.pdf"))
             unregisterScopedEscape()
             wheelPanel.orderOut(nil)
             let alert = NSAlert()
@@ -972,9 +972,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             alert.accessoryView = pw
             alert.addButton(withTitle: "Lock Copy")
             alert.addButton(withTitle: "Cancel")
-            if alert.runModal() == .alertFirstButtonReturn, !pw.stringValue.isEmpty {
+            if runModalActivated(alert) == .alertFirstButtonReturn, !pw.stringValue.isEmpty {
                 let pass = pw.stringValue
-                summonWheel(mode: .convert, near: lastAnchor, isDrag: false)
+                summonWheel(mode: .tools, near: lastAnchor, isDrag: false)
                 wheelView.visualState = .verifying
                 DispatchQueue.global(qos: .userInitiated).async {
                     let res = PeelIPCClient.runNativeHelper(args: ["lock-pdf", "--input", src.path, "--output", outURL.path, "--password", pass])
@@ -988,11 +988,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     }
                 }
             } else {
-                summonWheel(mode: .convert, near: lastAnchor, isDrag: false)
+                summonWheel(mode: .tools, near: lastAnchor, isDrag: false)
             }
         case .pdfToImages:
             let src = currentURLs[0]
-            let outDir = src.deletingLastPathComponent().appendingPathComponent("\(src.deletingPathExtension().lastPathComponent)-images")
+            let outDir = uniqueOutputURL(for: src.deletingLastPathComponent().appendingPathComponent("\(src.deletingPathExtension().lastPathComponent)-images"))
             wheelView.visualState = .verifying
             DispatchQueue.global(qos: .userInitiated).async {
                 let res = PeelIPCClient.runNativeHelper(args: ["pdf-to-images", "--input", src.path, "--output-dir", outDir.path, "--format", "png"])
@@ -1023,7 +1023,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             activeJobID = ipc.archiveCreate(paths: paths, to: fmt)
         case .mergePDF:
             let urls = currentURLs
-            let outURL = urls[0].deletingLastPathComponent().appendingPathComponent("Merged.pdf")
+            let outURL = uniqueOutputURL(for: urls[0].deletingLastPathComponent().appendingPathComponent("Merged.pdf"))
             wheelView.visualState = .verifying
             DispatchQueue.global(qos: .userInitiated).async {
                 let res = PeelIPCClient.runNativeHelper(args: ["merge-pdfs", "--inputs"] + urls.map(\.path) + ["--output", outURL.path])
@@ -1038,7 +1038,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         case .splitPDF:
             let src = currentURLs[0]
-            let outDir = src.deletingLastPathComponent().appendingPathComponent("\(src.deletingPathExtension().lastPathComponent)-pages")
+            let outDir = uniqueOutputURL(for: src.deletingLastPathComponent().appendingPathComponent("\(src.deletingPathExtension().lastPathComponent)-pages"))
             wheelView.visualState = .verifying
             DispatchQueue.global(qos: .userInitiated).async {
                 let res = PeelIPCClient.runNativeHelper(args: ["split-pdf", "--input", src.path, "--output-dir", outDir.path])
@@ -1054,7 +1054,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case .removeBG:
             let src = currentURLs[0]
             let stem = src.deletingPathExtension().lastPathComponent
-            let outURL = src.deletingLastPathComponent().appendingPathComponent("\(stem)-nobg.png")
+            let outURL = uniqueOutputURL(for: src.deletingLastPathComponent().appendingPathComponent("\(stem)-nobg.png"))
             wheelView.visualState = .verifying
             DispatchQueue.global(qos: .userInitiated).async {
                 let res = PeelIPCClient.runNativeHelper(args: ["remove-bg", "--input", src.path, "--output", outURL.path])
@@ -1129,14 +1129,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             picker.canChooseDirectories = true
             picker.canChooseFiles = false
             picker.prompt = "Move Here"
+            NSApp.activate(ignoringOtherApps: true)
             if picker.runModal() == .OK, let dest = picker.url {
                 var moved = 0
+                var failed = 0
                 for u in urls {
-                    let target = dest.appendingPathComponent(u.lastPathComponent)
-                    if (try? FileManager.default.moveItem(at: u, to: target)) != nil { moved += 1 }
+                    let target = uniqueOutputURL(for: dest.appendingPathComponent(u.lastPathComponent))
+                    if (try? FileManager.default.moveItem(at: u, to: target)) != nil {
+                        moved += 1
+                    } else {
+                        failed += 1
+                    }
                 }
                 dismissWheel()
-                toast.show(title: "Moved \(moved) file(s)", subtitle: dest.lastPathComponent, isSuccess: moved > 0, outputPath: dest.path, duration: settings.toastDurationSecs, anchor: lastAnchor)
+                let sub = failed > 0 ? "\(dest.lastPathComponent) (\(failed) failed)" : dest.lastPathComponent
+                toast.show(title: "Moved \(moved) file(s)", subtitle: sub, isSuccess: moved > 0, outputPath: dest.path, duration: settings.toastDurationSecs, anchor: lastAnchor)
             } else {
                 summonWheel(mode: currentMode, near: lastAnchor, isDrag: false)
             }
@@ -1159,6 +1166,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NSWorkspace.shared.open([dir], withApplicationAt: URL(fileURLWithPath: appPath), configuration: NSWorkspace.OpenConfiguration())
             dismissWheel()
         }
+    }
+
+    private func uniqueOutputURL(for proposed: URL) -> URL {
+        let fm = FileManager.default
+        if !fm.fileExists(atPath: proposed.path) { return proposed }
+        let dir = proposed.deletingLastPathComponent()
+        let ext = proposed.pathExtension
+        let stem = proposed.deletingPathExtension().lastPathComponent
+        var idx = 2
+        while idx < 10_000 {
+            let name = ext.isEmpty ? "\(stem) (\(idx))" : "\(stem) (\(idx)).\(ext)"
+            let candidate = dir.appendingPathComponent(name)
+            if !fm.fileExists(atPath: candidate.path) { return candidate }
+            idx += 1
+        }
+        return proposed
+    }
+
+    private func runModalActivated(_ alert: NSAlert) -> NSApplication.ModalResponse {
+        NSApp.activate(ignoringOtherApps: true)
+        return alert.runModal()
     }
 
     // MARK: - Control Center Actions
