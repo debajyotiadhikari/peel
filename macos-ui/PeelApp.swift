@@ -184,6 +184,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var activeJobID: UInt64?
     private var dragMonitor: Any?
     private var keyMonitor: Any?
+    private var localKeyMonitor: Any?
+    private var clickOutsideMonitor: Any?
     private var mouseUpMonitor: Any?
     private var dragArmedTimer: Timer?
 
@@ -350,6 +352,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.execute(item: item)
         }
         wheelView.onCancelRequested = { [weak self] in
+            self?.cancelOrDismiss()
+        }
+        wheelView.onCloseRequested = { [weak self] in
             self?.cancelOrDismiss()
         }
 
@@ -531,6 +536,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func invokeOnFinderSelection() {
         guard settings.globalHotkeyEnabled else { return }
+        // Instant toggle: pressing ⌃⌥Space again while open hides the wheel immediately!
+        if wheelPanel.isVisible {
+            cancelOrDismiss()
+            return
+        }
         let script = """
         tell application "Finder"
             set sel to selection
@@ -612,6 +622,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 } else if event.keyCode == 58 { // Option tap cycles preset
                     self.currentPreset = self.currentPreset.next()
                     self.wheelView.preset = self.currentPreset
+                }
+            }
+        }
+
+        // Local Esc monitor so dismissing works even when Peel itself is focused!
+        localKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown]) { [weak self] event in
+            guard let self, self.wheelPanel.isVisible else { return event }
+            if event.keyCode == 53 {
+                self.cancelOrDismiss()
+                return nil
+            }
+            return event
+        }
+
+        // Click anywhere outside the wheel to dismiss immediately!
+        clickOutsideMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, self.wheelPanel.isVisible else { return }
+                if !self.wheelPanel.frame.contains(NSEvent.mouseLocation) {
+                    self.cancelOrDismiss()
                 }
             }
         }
