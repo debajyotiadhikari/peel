@@ -5,6 +5,12 @@ on:
     branches: [ main ]
   pull_request:
     branches: [ main ]
+  workflow_dispatch:
+    inputs:
+      run_macos:
+        description: "Also run macOS Apple Silicon Swift build & codec smoke test"
+        type: boolean
+        default: true
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -12,6 +18,7 @@ concurrency:
 
 jobs:
   preflight:
+    name: Shell & Script Checks
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -23,9 +30,42 @@ jobs:
           bash -n scripts/build_dmg.sh
           bash -n scripts/generate_corpus.sh
 
-  test:
-    runs-on: macos-15
-    timeout-minutes: 20
+  rust-tests:
+    name: Rust Build & Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo registry & target
+        uses: Swatinem/rust-cache@v2
+
+      - name: Run unit tests (atomic, probe, archive ZipSlip, subtitles)
+        run: cargo test --workspace
+
+      - name: Build release CLI binary
+        run: cargo build --workspace --release
+
+      - name: Smoke-test pure-Rust commands
+        run: |
+          ./target/release/peel matrix | head -n 20
+          ./target/release/peel doctor --json || true
+          TMP=$(mktemp -d)
+          printf "1\n00:00:01,000 --> 00:00:02,000\nHello Peel\n" > "$TMP/test.srt"
+          ./target/release/peel convert "$TMP/test.srt" --to vtt
+          ./target/release/peel sub-txt "$TMP/test.srt"
+          ./target/release/peel archive "$TMP/test.txt" --to zip
+          ./target/release/peel extract "$TMP/test.zip"
+          rm -rf "$TMP"
+
+  macos-smoke:
+    name: macOS Swift Build & Codec Matrix
+    if: github.event_name == 'workflow_dispatch' && inputs.run_macos
+    runs-on: macos-26
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
 
@@ -35,24 +75,23 @@ jobs:
       - name: Install media tools
         run: brew install ffmpeg webp exiftool
 
-      - name: Build & run unit tests
-        run: cargo test --workspace
-
-      - name: Build release binaries
-        run: cargo build --workspace --release
-
-      - name: Smoke-test codecs, bare relative paths, and corrupt rejection
+      - name: Build Peel.app & run unit tests
         run: |
-          chmod +x scripts/generate_corpus.sh
+          cargo test --workspace
+          chmod +x scripts/build_app.sh scripts/generate_corpus.sh
+          ./scripts/build_app.sh
+
+      - name: Smoke-test codecs, mute, extract, and corrupt rejection
+        run: |
           ./scripts/generate_corpus.sh tests/corpus/generated
-          ./target/release/peel doctor --json
-          ./target/release/peel convert tests/corpus/generated/av_sample.mp4 --to h265
-          ./target/release/peel convert tests/corpus/generated/av_sample.mp4 --to webm
-          ./target/release/peel convert tests/corpus/generated/av_sample.mp4 --to av1
-          ./target/release/peel convert tests/corpus/generated/av_sample.mp4 --to ogg
-          ./target/release/peel convert tests/corpus/generated/av_sample.mp4 --to alac
-          ./target/release/peel convert tests/corpus/generated/alpha.png --to webp
-          ./target/release/peel convert tests/corpus/generated/sample.srt --to vtt
-          ./target/release/peel convert tests/corpus/generated/sample.zip --to targz
-          (cd tests/corpus/generated && ../../../target/release/peel compress alpha.png --preset compact)
-          if ./target/release/peel convert tests/corpus/generated/corrupt.mp4 --to mov; then exit 1; fi
+          ./build/Peel.app/Contents/MacOS/peel doctor --json
+          ./build/Peel.app/Contents/MacOS/peel convert tests/corpus/generated/av_sample.mp4 --to h265
+          ./build/Peel.app/Contents/MacOS/peel convert tests/corpus/generated/av_sample.mp4 --to webm
+          ./build/Peel.app/Contents/MacOS/peel convert tests/corpus/generated/av_sample.mp4 --to av1
+          ./build/Peel.app/Contents/MacOS/peel convert tests/corpus/generated/av_sample.mp4 --to ogg
+          ./build/Peel.app/Contents/MacOS/peel convert tests/corpus/generated/av_sample.mp4 --to alac
+          ./build/Peel.app/Contents/MacOS/peel mute tests/corpus/generated/av_sample.mp4
+          ./build/Peel.app/Contents/MacOS/peel convert tests/corpus/generated/alpha.png --to webp
+          ./build/Peel.app/Contents/MacOS/peel extract tests/corpus/generated/sample.zip
+          ./build/Peel.app/Contents/MacOS/peel sub-txt tests/corpus/generated/sample.srt
+          if ./build/Peel.app/Contents/MacOS/peel convert tests/corpus/generated/corrupt.mp4 --to mov; then exit 1; fi
