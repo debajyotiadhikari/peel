@@ -73,6 +73,10 @@ pub fn create_archive(inputs: &[PathBuf], dst: &Path, target: Format) -> Result<
     }
 }
 
+fn is_macos_junk(name: &str) -> bool {
+    name == ".DS_Store" || name == "__MACOSX" || name.starts_with("._")
+}
+
 fn add_path_to_zip(
     zip: &mut ZipWriter<File>,
     path: &Path,
@@ -89,6 +93,10 @@ fn add_path_to_zip(
     let name = path
         .file_name()
         .ok_or_else(|| ConversionError::UnsafeArchivePath(path.display().to_string()))?;
+    // Skip hidden macOS junk inside ZIPs so Windows/Linux recipients see clean folders!
+    if prefix.is_some() && is_macos_junk(&name.to_string_lossy()) {
+        return Ok(());
+    }
     let rel = match prefix {
         Some(p) => p.join(name),
         None => PathBuf::from(name),

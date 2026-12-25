@@ -126,6 +126,10 @@ final class ShrinkSheetController {
         pillLabel.frame = NSRect(x: 8, y: 5, width: 212, height: 16)
         pillWrap.addSubview(pillLabel)
         hero.addSubview(pillWrap)
+
+        // Signature Peel-Back curled corner accent on preview top-right!
+        let curl = PeelCornerCurlView(frame: NSRect(x: hero.bounds.width - 48, y: hero.bounds.height - 48, width: 48, height: 48))
+        hero.addSubview(curl)
         bg.addSubview(hero)
 
         // Load high-res QuickLook thumbnail asynchronously
@@ -147,16 +151,23 @@ final class ShrinkSheetController {
         modeSeg.frame = NSRect(x: 16, y: y, width: w - 32, height: 24)
         bg.addSubview(modeSeg)
 
-        // Quick preset chips
+        // 1-Click Everyday Upload Limit Chips (KB/MB + %)
         y -= 32
-        let chipPcts = [10, 25, 50, 70, 90]
-        let chipW: CGFloat = (w - 32 - 4 * 6) / 5
-        for (i, pct) in chipPcts.enumerated() {
-            let b = NSButton(title: "\(pct)%", target: self, action: #selector(chipTapped(_:)))
-            b.tag = pct
+        let uploadChips: [(String, Int)] = [
+            ("200 KB", -200),
+            ("2 MB", -2048),
+            ("10 MB", -10240),
+            ("25 MB", -25600),
+            ("50%", 50),
+            ("75%", 75),
+        ]
+        let chipW: CGFloat = (w - 32 - 5 * 5) / 6
+        for (i, spec) in uploadChips.enumerated() {
+            let b = NSButton(title: spec.0, target: self, action: #selector(chipTapped(_:)))
+            b.tag = spec.1
             b.bezelStyle = .rounded
-            b.controlSize = .small
-            b.frame = NSRect(x: 16 + CGFloat(i) * (chipW + 6), y: y, width: chipW, height: 24)
+            b.controlSize = .mini
+            b.frame = NSRect(x: 16 + CGFloat(i) * (chipW + 5), y: y, width: chipW, height: 22)
             bg.addSubview(b)
         }
 
@@ -246,12 +257,23 @@ final class ShrinkSheetController {
     }
 
     @objc private func chipTapped(_ sender: NSButton) {
-        modeSeg.selectedSegment = 0
-        targetInMB = false
-        pctLabel.isHidden = false
-        mbField.isHidden = true
-        slider.isHidden = false
-        slider.integerValue = sender.tag
+        if sender.tag < 0 {
+            // Exact KB/MB upload limit preset (negative tag encodes KB!)
+            let kb = Double(-sender.tag)
+            modeSeg.selectedSegment = 1
+            targetInMB = true
+            pctLabel.isHidden = true
+            mbField.isHidden = false
+            slider.isHidden = true
+            mbField.stringValue = kb < 1024 ? String(format: "%.2f", kb / 1024.0) : String(format: "%.0f", kb / 1024.0)
+        } else {
+            modeSeg.selectedSegment = 0
+            targetInMB = false
+            pctLabel.isHidden = false
+            mbField.isHidden = true
+            slider.isHidden = false
+            slider.integerValue = sender.tag
+        }
         updateReadout()
     }
 
@@ -313,5 +335,51 @@ final class ShrinkSheetController {
         if let m = localKeyMon { NSEvent.removeMonitor(m); localKeyMon = nil }
         panel?.orderOut(nil)
         panel = nil
+    }
+}
+
+/// Signature translucent tangerine "peel-back" curled corner badge.
+private final class PeelCornerCurlView: NSView {
+    override var isOpaque: Bool { false }
+    override func draw(_ dirtyRect: NSRect) {
+        guard let ctx = NSGraphicsContext.current?.cgContext else { return }
+        let w = bounds.width
+        let h = bounds.height
+
+        // Darkened folded reveal underneath
+        let back = CGMutablePath()
+        back.move(to: CGPoint(x: 0, y: h))
+        back.addLine(to: CGPoint(x: w, y: h))
+        back.addLine(to: CGPoint(x: w, y: 0))
+        back.closeSubpath()
+        ctx.addPath(back)
+        ctx.setFillColor(NSColor.black.withAlphaComponent(0.24).cgColor)
+        ctx.fillPath()
+
+        // Glowing curled tangerine glass flap
+        let flap = CGMutablePath()
+        flap.move(to: CGPoint(x: 0, y: h))
+        flap.addQuadCurve(to: CGPoint(x: w, y: 0), control: CGPoint(x: w * 0.25, y: h * 0.25))
+        flap.addQuadCurve(to: CGPoint(x: 0, y: h), control: CGPoint(x: w * 0.62, y: h * 0.62))
+        flap.closeSubpath()
+
+        ctx.saveGState()
+        ctx.setShadow(offset: CGSize(width: -2, height: -3), blur: 6, color: NSColor.black.withAlphaComponent(0.32).cgColor)
+        ctx.addPath(flap)
+        ctx.clip()
+        let cs = CGColorSpaceCreateDeviceRGB()
+        let cols = [
+            NSColor(srgbRed: 1.0, green: 0.72, blue: 0.22, alpha: 0.92).cgColor,
+            NSColor(srgbRed: 1.0, green: 0.37, blue: 0.10, alpha: 0.95).cgColor,
+        ] as CFArray
+        if let g = CGGradient(colorsSpace: cs, colors: cols, locations: [0, 1]) {
+            ctx.drawLinearGradient(g, start: CGPoint(x: 0, y: h), end: CGPoint(x: w, y: 0), options: [])
+        }
+        ctx.restoreGState()
+
+        ctx.addPath(flap)
+        ctx.setStrokeColor(NSColor.white.withAlphaComponent(0.62).cgColor)
+        ctx.setLineWidth(1.0)
+        ctx.strokePath()
     }
 }

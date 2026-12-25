@@ -509,15 +509,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         convertBtn.frame = NSRect(x: 14, y: 222, width: 132, height: 28)
         root.addSubview(convertBtn)
 
+        let clipBtn = NSButton(title: "Peel Clipboard", target: self, action: #selector(peelClipboardAction))
+        clipBtn.bezelStyle = .rounded
+        clipBtn.image = NSImage(systemSymbolName: "clipboard", accessibilityDescription: nil)
+        clipBtn.imagePosition = .imageLeading
+        clipBtn.frame = NSRect(x: 152, y: 222, width: 130, height: 28)
+        root.addSubview(clipBtn)
+
         let wheelBtn = NSButton(title: "Show Drop Wheel", target: self, action: #selector(openWheelFromMenu))
         wheelBtn.bezelStyle = .rounded
-        wheelBtn.frame = NSRect(x: 152, y: 222, width: 130, height: 28)
+        wheelBtn.controlSize = .small
+        wheelBtn.frame = NSRect(x: 14, y: 194, width: 268, height: 22)
         root.addSubview(wheelBtn)
 
-        let hint = NSTextField(wrappingLabelWithString: "Right-click any file in Finder → Quick Actions\nPress ⌃⌥Space on Finder selection\nHold Shift / Cmd / Ctrl while dragging")
-        hint.font = .systemFont(ofSize: 10.5)
+        let hint = NSTextField(wrappingLabelWithString: "Right-click any file → Quick Actions  •  ⌃⌥Space\nZero setup: FFmpeg, WebP & ExifTool bundled")
+        hint.font = .systemFont(ofSize: 10)
         hint.textColor = .secondaryLabelColor
-        hint.frame = NSRect(x: 16, y: 162, width: 264, height: 48)
+        hint.frame = NSRect(x: 16, y: 158, width: 264, height: 32)
         root.addSubview(hint)
 
         let sep1 = NSBox(frame: NSRect(x: 14, y: 152, width: 268, height: 1))
@@ -903,6 +911,43 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     }
                 }
             }
+        case .removeBG:
+            let src = currentURLs[0]
+            let stem = src.deletingPathExtension().lastPathComponent
+            let outURL = src.deletingLastPathComponent().appendingPathComponent("\(stem)-nobg.png")
+            wheelView.visualState = .verifying
+            DispatchQueue.global(qos: .userInitiated).async {
+                let res = PeelIPCClient.runNativeHelper(args: ["remove-bg", "--input", src.path, "--output", outURL.path])
+                DispatchQueue.main.async {
+                    self.dismissWheel()
+                    if res.code == 0 {
+                        self.toast.show(title: outURL.lastPathComponent, subtitle: "Background peeled (transparent PNG)", isSuccess: true, outputPath: outURL.path, duration: self.settings.toastDurationSecs, anchor: self.lastAnchor)
+                    } else {
+                        self.toast.show(title: "Remove BG failed", subtitle: "Original untouched", isSuccess: false, outputPath: nil, errorDetail: res.stderr, anchor: self.lastAnchor)
+                    }
+                }
+            }
+        case .ocrText:
+            let src = currentURLs[0]
+            wheelView.visualState = .verifying
+            DispatchQueue.global(qos: .userInitiated).async {
+                let res = PeelIPCClient.runNativeHelper(args: ["ocr", "--input", src.path])
+                DispatchQueue.main.async {
+                    self.dismissWheel()
+                    if res.code == 0,
+                       let data = res.stdout.data(using: .utf8),
+                       let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                       let text = obj["text"] as? String,
+                       !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(text, forType: .string)
+                        let lines = text.components(separatedBy: .newlines).count
+                        self.toast.show(title: "Text Copied (OCR)", subtitle: "\(lines) line(s) extracted offline", isSuccess: true, outputPath: nil, duration: self.settings.toastDurationSecs, anchor: self.lastAnchor)
+                    } else {
+                        self.toast.show(title: "No Text Found", subtitle: "Try a clearer scan or photo", isSuccess: false, outputPath: nil, anchor: self.lastAnchor)
+                    }
+                }
+            }
         case .readQR:
             let src = currentURLs[0]
             wheelView.visualState = .verifying
@@ -977,6 +1022,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     // MARK: - Control Center Actions
+
+    @objc private func peelClipboardAction() {
+        popover?.performClose(nil)
+        let pb = NSPasteboard.general
+        // First check if user copied file URL(s) in Finder
+        if let urls = pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL], !urls.isEmpty {
+            summonWheel(mode: .convert, near: NSEvent.mouseLocation, isDrag: false)
+            probeFiles(urls)
+            return
+        }
+        // Otherwise check if clipboard has an image/screenshot!
+        if let img = NSImage(pasteboard: pb),
+           let tiff = img.tiffRepresentation,
+           let rep = NSBitmapImageRep(data: tiff),
+           let png = rep.representation(using: .png, properties: [:]) {
+            let tmpDir = FileManager.default.temporaryDirectory.appendingPathComponent("peel-clipboard", isDirectory: true)
+            try? FileManager.default.createDirectory(at: tmpDir, withIntermediateDirectories: true)
+            let outURL = tmpDir.appendingPathComponent("Clipboard-\(Int(Date().timeIntervalSince1970)).png")
+            if (try? png.write(to: outURL)) != nil {
+                summonWheel(mode: .convert, near: NSEvent.mouseLocation, isDrag: false)
+                probeFiles([outURL])
+                return
+            }
+        }
+        toast.show(title: "Clipboard Empty", subtitle: "Copy an image, screenshot, or file first", isSuccess: false, outputPath: nil, anchor: NSEvent.mouseLocation)
+    }
 
     @objc private func openWheelFromMenu() {
         popover?.performClose(nil)

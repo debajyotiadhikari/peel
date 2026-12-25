@@ -9,9 +9,17 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use uuid::Uuid;
 
-/// Resolve a CLI binary across Homebrew prefixes and PATH so Peel
-/// works identically from Terminal and from a Finder-launched `.app` bundle.
+/// Resolve a CLI binary across bundled app resources first (100% zero-setup DMG),
+/// then Homebrew prefixes and PATH so Peel works identically on fresh Macs and in Terminal.
 pub fn find_bin(name: &str) -> PathBuf {
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(macos_dir) = exe.parent() {
+            let bundled = macos_dir.join("../Resources/vendor/bin").join(name);
+            if bundled.is_file() {
+                return bundled;
+            }
+        }
+    }
     for prefix in ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"] {
         let candidate = Path::new(prefix).join(name);
         if candidate.is_file() {

@@ -76,15 +76,8 @@ Normally, turning an iPhone `.heic` photo into a `.jpg`, shrinking a huge video 
 - **Subtitles:** Convert `SRT ↔ VTT` cleanly without breaking timestamps, or strip timestamps to **plain `TXT`**.
 - **Archives:** Convert between `ZIP ↔ TAR ↔ TAR.GZ`, pack multiple files/folders, or **safely extract** archives into a clean sibling folder.
 
-### 2. Smart Tools (`⌘ Tools` — Shown Automatically for Your File Type)
-- **Shrink Studio (Video, Photo, Audio & PDF):** Choose a **target percentage (`10%–95%`)** with quick chips (`10 / 25 / 50 / 70 / 90%`) **or type an exact target size in MB**. Pick `H.265`, `AV1`, `WebM`, or `H.264` and optional max resolution (`Original`, `1080p`, `720p`, `480p`). Shows a live preview thumbnail, estimated output size, and honest quality-hit note.
-  - **Never-Bigger Guard:** If a file is already compressed and Peel's output isn't smaller, Peel refuses to save a bloated file and tells you cleanly.
-  - **Honest PDF Note:** PDF compression rasterizes pages to JPEG (which removes selectable text/links); Peel explicitly warns you before running.
-- **Mute Video (Instant & Lossless):** Removes the audio track from any video in a split second with zero re-encoding and zero video quality loss.
-- **Strip Metadata (Privacy Clean):** Wipes hidden GPS location, camera serial numbers, and timestamps before sharing — while keeping image orientation and color profile intact.
-- **Scan QR Code:** Reads QR codes inside any image offline and copies the text/link straight to your clipboard.
-- **PDF Merge & Split:** Combine multiple selected PDFs into one, or split a multi-page PDF into separate single-page files.
-- **Pack & Extract Archives:** One-click `ZIP` / `TAR.GZ` creation and **safe extraction** (protected against ZipSlip path traversal, malicious symlinks, and decompression bombs).
+- **Smart Tools (`⌘ Tools` — Shown Automatically for Your File Type):** `SHRINK` (with Upload Limit chips `200 KB / 2 MB / 10 MB / 25 MB / %` + signature **peel-back curled corner** preview!), **`NO BG`** (offline background removal to transparent PNG on macOS 14+), **`OCR TEXT`** (offline text grabber for images & PDFs), **`CLEAN`** (strip GPS/metadata), **`SCAN QR`**, **`MUTE`** (lossless video audio removal), **`EXTRACT`**, **`PDF MERGE / SPLIT`**, and **Windows-Clean `ZIP`** (strips `__MACOSX`, `.DS_Store`, `._*`).
+- **Peel Clipboard:** Click **Peel Clipboard** in the menu bar to convert, shrink, OCR, or remove the background from a copied screenshot/image without saving a temp file first.
 
 ### 3. Quick File Actions (`⌃ Actions` — Works on Any File)
 - **AirDrop** — open macOS AirDrop right with your selected file(s).
@@ -111,9 +104,11 @@ curl -fsSL https://raw.githubusercontent.com/debajyotiadhikari/peel/main/install
 ```
 Checks Homebrew tools (`ffmpeg`, `webp`, `exiftool`), downloads the latest release, **verifies its SHA-256 checksum**, installs `/Applications/Peel.app`, links `/opt/homebrew/bin/peel`, and launches silently into your menu bar.
 
-### Option 2: Download `.dmg` or `.zip`
-- Grab **`Peel-2.0.1-arm64.dmg`** (drag Peel to Applications), **`Peel-2.0.1-arm64.zip`**, or the standalone CLI from **[GitHub Releases](https://github.com/debajyotiadhikari/peel/releases/latest)**.
+### Option 2: Download Self-Contained `.dmg` or `.zip` (100% Zero Setup!)
+- Grab **`Peel-2.1.0-arm64.dmg`** (drag Peel to Applications) — **`ffmpeg`, `ffprobe`, `cwebp`, and `exiftool` are ALL bundled inside!** No Homebrew, no Terminal, zero extra installs needed on a brand-new Apple Silicon Mac.
+- Also available as **`Peel-2.1.0-arm64.zip`** or standalone CLI on **[GitHub Releases](https://github.com/debajyotiadhikari/peel/releases/latest)**.
 - *First launch note:* Peel is currently ad-hoc signed (no paid Apple Developer ID yet). If macOS warns on a browser download, open **System Settings → Privacy & Security → Open Anyway**, or use Option 1 above.
+- *Third-party licenses:* See [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
 
 ### Option 3: Build from Source
 ```bash

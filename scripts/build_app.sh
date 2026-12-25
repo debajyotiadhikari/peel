@@ -29,7 +29,7 @@ swiftc -O \
   "$ROOT/macos-ui/peel-native.swift" \
   -o "$BUILD/peel-native"
 
-echo "==> 4/5 Compiling Peel.app v2.0.0 (Liquid Glass Hollow-Donut UI + Float Shelf + Triggers)..."
+echo "==> 4/5 Compiling Peel.app v2.1.0 (Zero-Setup Self-Contained + AC-3 Icon + Everyday Tools)..."
 rm -rf "$APP_DIR"
 mkdir -p "$MACOS" "$RESOURCES"
 cp "$ROOT/target/release/peel" "$MACOS/peel"
@@ -74,9 +74,9 @@ cat > "$CONTENTS/Info.plist" <<'EOF'
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>2.0.1</string>
+    <string>2.1.0</string>
     <key>CFBundleVersion</key>
-    <string>201</string>
+    <string>210</string>
     <key>LSMinimumSystemVersion</key>
     <string>13.0</string>
     <key>LSUIElement</key>
@@ -151,6 +151,10 @@ cat > "$CONTENTS/Info.plist" <<'EOF'
 </dict>
 </plist>
 EOF
+
+echo "==> 5.5/5 Bundling zero-setup media engines (ffmpeg, ffprobe, cwebp, exiftool)..."
+cp "$ROOT/THIRD_PARTY_LICENSES.md" "$RESOURCES/THIRD_PARTY_LICENSES.md"
+python3 "$ROOT/scripts/bundle_media_deps.py" "$APP_DIR"
 
 codesign --force --deep --sign - "$APP_DIR"
 codesign --verify --deep --strict "$APP_DIR"

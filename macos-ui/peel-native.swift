@@ -344,10 +344,129 @@ func readQR(args: [String]) throws {
     print(String(data: data, encoding: .utf8) ?? "{\"codes\":[]}")
 }
 
+func removeBackground(args: [String]) throws {
+    guard let inputPath = argValue("--input", in: args),
+          let outputPath = argValue("--output", in: args)
+    else {
+        throw HelperError.message("usage: remove-bg --input <src> --output <dst.png>")
+    }
+    guard #available(macOS 14.0, *) else {
+        throw HelperError.message("Background removal requires macOS 14 (Sonoma) or later")
+    }
+
+    let inURL = URL(fileURLWithPath: inputPath)
+    let outURL = URL(fileURLWithPath: outputPath)
+    guard let ciInput = CIImage(contentsOf: inURL, options: [.applyOrientationProperty: true]) else {
+        throw HelperError.message("Unable to load image: \(inputPath)")
+    }
+
+    let req = VNGenerateForegroundInstanceMaskRequest()
+    let handler = VNImageRequestHandler(ciImage: ciInput, options: [:])
+    try handler.perform([req])
+
+    guard let obs = req.results?.first, !obs.allInstances.isEmpty else {
+        throw HelperError.message("No clear foreground subject detected")
+    }
+
+    let maskBuffer = try obs.generateScaledMaskForImage(forInstances: obs.allInstances, from: handler)
+    let maskCI = CIImage(cvPixelBuffer: maskBuffer)
+    let clearBG = CIImage(color: CIColor(red: 0, green: 0, blue: 0, alpha: 0)).cropped(to: ciInput.extent)
+
+    guard let blend = CIFilter(name: "CIBlendWithMask") else {
+        throw HelperError.message("CoreImage blend filter unavailable")
+    }
+    blend.setValue(ciInput, forKey: kCIInputImageKey)
+    blend.setValue(clearBG, forKey: kCIInputBackgroundImageKey)
+    blend.setValue(maskCI, forKey: kCIInputMaskImageKey)
+
+    guard let blended = blend.outputImage else {
+        throw HelperError.message("Failed to composite transparent background")
+    }
+    let ctx = CIContext(options: [.useSoftwareRenderer: false])
+    guard let cgOut = ctx.createCGImage(blended, from: ciInput.extent) ??
+        CIContext(options: [.useSoftwareRenderer: true]).createCGImage(blended, from: ciInput.extent)
+    else {
+        throw HelperError.message("Failed to render transparent PNG")
+    }
+    guard let dest = CGImageDestinationCreateWithURL(outURL as CFURL, UTType.png.identifier as CFString, 1, nil) else {
+        throw HelperError.message("Failed to create PNG destination")
+    }
+    CGImageDestinationAddImage(dest, cgOut, nil)
+    guard CGImageDestinationFinalize(dest) else {
+        throw HelperError.message("Failed to write PNG output")
+    }
+    let json = try JSONSerialization.data(withJSONObject: ["output": outURL.path, "width": cgOut.width, "height": cgOut.height])
+    print(String(data: json, encoding: .utf8) ?? "{}")
+}
+
+func runOCR(args: [String]) throws {
+    guard let inputPath = argValue("--input", in: args) else {
+        throw HelperError.message("usage: ocr --input <image-or-pdf>")
+    }
+    let url = URL(fileURLWithPath: inputPath)
+    let ext = url.pathExtension.lowercased()
+
+    func ocrImage(_ cg: CGImage) throws -> String {
+        var lines: [String] = []
+        let req = VNRecognizeTextRequest { r, _ in
+            guard let obs = r.results as? [VNRecognizedTextObservation] else { return }
+            for item in obs {
+                if let top = item.topCandidates(1).first?.string {
+                    lines.append(top)
+                }
+            }
+        }
+        req.recognitionLevel = .accurate
+        req.usesLanguageCorrection = true
+        let handler = VNImageRequestHandler(cgImage: cg, options: [:])
+        try handler.perform([req])
+        return lines.joined(separator: "\n")
+    }
+
+    var text = ""
+    if ext == "pdf", let doc = PDFDocument(url: url), !doc.isLocked {
+        var pages: [String] = []
+        for i in 0..<doc.pageCount {
+            guard let page = doc.page(at: i) else { continue }
+            let embedded = (page.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            if !embedded.isEmpty {
+                pages.append(embedded)
+            } else {
+                let bounds = page.bounds(for: .cropBox)
+                let scale: CGFloat = 2.0
+                let w = max(1, Int(bounds.width * scale))
+                let h = max(1, Int(bounds.height * scale))
+                let cs = CGColorSpace(name: CGColorSpace.sRGB)!
+                if let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: cs, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) {
+                    ctx.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
+                    ctx.fill(CGRect(x: 0, y: 0, width: w, height: h))
+                    ctx.scaleBy(x: scale, y: scale)
+                    ctx.translateBy(x: -bounds.origin.x, y: -bounds.origin.y)
+                    page.draw(with: .cropBox, to: ctx)
+                    if let cg = ctx.makeImage() {
+                        pages.append(try ocrImage(cg))
+                    }
+                }
+            }
+        }
+        text = pages.joined(separator: "\n\n")
+    } else {
+        guard let src = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let cg = CGImageSourceCreateImageAtIndex(src, 0, nil)
+        else {
+            throw HelperError.message("Unable to open file for OCR: \(inputPath)")
+        }
+        text = try ocrImage(cg)
+    }
+
+    let data = try JSONSerialization.data(withJSONObject: ["text": text])
+    print(String(data: data, encoding: .utf8) ?? "{\"text\":\"\"}")
+}
+
 // Entrypoint
 let cliArgs = Array(CommandLine.arguments.dropFirst())
 guard let cmd = cliArgs.first else {
-    fputs("peel-native: missing subcommand (convert-image | verify-pdf | merge-pdfs | split-pdf | read-qr)\n", stderr)
+    fputs("peel-native: missing subcommand (convert-image | verify-pdf | compress-pdf | merge-pdfs | split-pdf | read-qr | remove-bg | ocr)\n", stderr)
     exit(2)
 }
 
@@ -359,6 +478,8 @@ do {
     case "merge-pdfs": try mergePDFs(args: Array(cliArgs.dropFirst()))
     case "split-pdf": try splitPDF(args: Array(cliArgs.dropFirst()))
     case "read-qr": try readQR(args: Array(cliArgs.dropFirst()))
+    case "remove-bg": try removeBackground(args: Array(cliArgs.dropFirst()))
+    case "ocr": try runOCR(args: Array(cliArgs.dropFirst()))
     default:
         throw HelperError.message("unknown subcommand: \(cmd)")
     }

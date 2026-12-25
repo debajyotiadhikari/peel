@@ -53,6 +53,8 @@ enum WheelActionKind: Equatable {
     case mergePDF
     case splitPDF
     case readQR
+    case removeBG
+    case ocrText
     case makeArchive(format: String)
     case airdrop
     case shelf
@@ -188,14 +190,16 @@ enum PeelTheme {
             ))
         }
 
-        // PDF smart wheel (no misleading `▸` arrow on Shrink!)
+        // PDF smart wheel (strictly 6 calm petals!)
         if !sourceFormats.isEmpty && sourceFormats.allSatisfy({ $0.lowercased() == "pdf" }) {
             var pdfItems: [WheelItem] = [
-                WheelItem(id: "tool:shrinksheet", label: "SHRINK", subtitle: "choose % & quality",
+                WheelItem(id: "tool:shrinksheet", label: "SHRINK", subtitle: "size or % target",
                           symbol: "arrow.down.right.and.arrow.up.left", family: .tool, children: [], actionKind: .shrinkSheet),
-                WheelItem(id: "tool:strip", label: "METADATA", subtitle: "strip metadata",
-                          symbol: "info.circle", family: .tool, children: [], actionKind: .stripMetadata),
-                WheelItem(id: "tool:zip", label: "ZIP", subtitle: "pack archive",
+                WheelItem(id: "tool:ocr", label: "OCR TEXT", subtitle: "copy all text",
+                          symbol: "doc.text.viewfinder", family: .tool, children: [], actionKind: .ocrText),
+                WheelItem(id: "tool:strip", label: "CLEAN", subtitle: "strip metadata",
+                          symbol: "sparkles", family: .tool, children: [], actionKind: .stripMetadata),
+                WheelItem(id: "tool:zip", label: "ZIP", subtitle: "windows-clean zip",
                           symbol: "archivebox", family: .archive, children: [], actionKind: .makeArchive(format: "zip")),
             ]
             if fileCount >= 2 {
@@ -208,20 +212,42 @@ enum PeelTheme {
             return pdfItems
         }
 
-        if formats.count + extraTail.count <= 8 {
-            return formats.map(makeItem) + extraTail
+        // 1-Click "Make Universal" hero petal for everyday users!
+        var head: [WheelItem] = []
+        if let first = sourceFormats.first?.lowercased(), sourceFormats.count >= 1 {
+            let fam = family(for: first)
+            let univ: (String, String)? = {
+                switch fam {
+                case .image: return first != "jpg" ? ("jpg", "universal photo") : nil
+                case .video: return first != "mp4" ? ("mp4", "plays everywhere") : nil
+                case .audio: return first != "mp3" ? ("mp3", "universal audio") : nil
+                case .document: return first != "pdf" ? ("pdf", "universal doc") : nil
+                default: return nil
+                }
+            }()
+            if let (uFmt, uSub) = univ, formats.contains(uFmt) {
+                head.append(WheelItem(
+                    id: "fmt:\(uFmt)", label: uFmt.uppercased(), subtitle: uSub,
+                    symbol: fam.symbolName, family: fam, children: [], actionKind: .convert(format: uFmt)
+                ))
+            }
+        }
+        let filteredFormats = formats.filter { f in !head.contains(where: { $0.id == "fmt:\(f)" }) }
+
+        if head.count + filteredFormats.count + extraTail.count <= 7 {
+            return head + filteredFormats.map(makeItem) + extraTail
         }
 
         let ordered: [String]
         if !pinned.isEmpty {
-            let favs = pinned.filter { formats.contains($0) }
-            let rest = formats.filter { !favs.contains($0) }
+            let favs = pinned.filter { filteredFormats.contains($0) }
+            let rest = filteredFormats.filter { !favs.contains($0) }
             ordered = favs + rest
         } else {
-            ordered = formats
+            ordered = filteredFormats
         }
 
-        let maxDirect = 5
+        let maxDirect = max(3, 4 - head.count + 1)
         let topDirect = Array(ordered.prefix(maxDirect)).map(makeItem)
         let overflow = Array(ordered.dropFirst(maxDirect))
 
@@ -250,7 +276,7 @@ enum PeelTheme {
             groups.append(WheelItem(id: "group:other", label: "MORE", subtitle: "\(otherOverflow.count) formats",
                                     symbol: "ellipsis.circle", family: .tool, children: Array(otherOverflow.prefix(8)), actionKind: .group))
         }
-        return topDirect + groups + extraTail
+        return head + topDirect + groups + extraTail
     }
 
     /// Unique minimalist SF Symbol per tool — zero duplicate icons!
@@ -305,22 +331,33 @@ enum PeelTheme {
             ))
         }
         if hasImage && urls.count == 1 {
+            if #available(macOS 14.0, *) {
+                items.append(WheelItem(
+                    id: "tool:removebg", label: "NO BG", subtitle: "cutout PNG",
+                    symbol: "person.crop.rectangle", family: .image, children: [], actionKind: .removeBG
+                ))
+            }
+            items.append(WheelItem(
+                id: "tool:ocr", label: "OCR TEXT", subtitle: "copy text",
+                symbol: "doc.text.viewfinder", family: .tool, children: [], actionKind: .ocrText
+            ))
             items.append(WheelItem(
                 id: "tool:qr", label: "SCAN QR", subtitle: "read & copy",
                 symbol: "qrcode.viewfinder", family: .tool, children: [], actionKind: .readQR
             ))
+        } else if allPDF && urls.count == 1 {
+            items.append(WheelItem(
+                id: "tool:ocr", label: "OCR TEXT", subtitle: "copy text",
+                symbol: "doc.text.viewfinder", family: .tool, children: [], actionKind: .ocrText
+            ))
         }
         if !allArchive {
             items.append(WheelItem(
-                id: "tool:zip", label: "ZIP", subtitle: "pack archive",
+                id: "tool:zip", label: "ZIP", subtitle: "windows-clean",
                 symbol: "archivebox", family: .archive, children: [], actionKind: .makeArchive(format: "zip")
             ))
-            items.append(WheelItem(
-                id: "tool:targz", label: "TAR.GZ", subtitle: "gzip archive",
-                symbol: "shippingbox", family: .archive, children: [], actionKind: .makeArchive(format: "targz")
-            ))
         }
-        return items
+        return Array(items.prefix(7))
     }
 
     /// All 6 Tangerine-parity file actions with crisp distinct SF Symbols!
@@ -342,18 +379,27 @@ enum PeelTheme {
     }
 
     static func menuBarTemplateImage() -> NSImage {
+        // Matches AC-3: 5 minimalist hollow glass petals with 1 top-right petal lifted outward ("peeling")
         let img = NSImage(size: NSSize(width: 18, height: 18), flipped: false) { rect in
             let center = NSPoint(x: rect.midX, y: rect.midY)
             NSColor.black.setFill()
-            for startDeg in [96.0, 216.0, 336.0] {
-                let p = NSBezierPath()
-                p.appendArc(withCenter: center, radius: 7.4, startAngle: startDeg, endAngle: startDeg + 96, clockwise: false)
-                p.appendArc(withCenter: center, radius: 3.6, startAngle: startDeg + 96, endAngle: startDeg, clockwise: true)
-                p.close()
-                p.fill()
+            let count = 5
+            let step = (CGFloat.pi * 2.0) / CGFloat(count)
+            let startOffset = CGFloat.pi / 2.0 + step / 2.0
+            for i in 0..<count {
+                let s = startOffset - CGFloat(i) * step - 0.14
+                let e = s - step + 0.28
+                let lift: CGFloat = (i == 1) ? 1.45 : 0.0
+                let mid = (s + e) / 2.0
+                let c = NSPoint(x: center.x + cos(mid) * lift, y: center.y + sin(mid) * lift)
+                let p = PeelGeometry.roundedPetalPath(
+                    center: c, innerR: 2.8, outerR: 6.9,
+                    startRad: s, endRad: e,
+                    gapPoints: 0.9, outerCorner: 1.4, innerCorner: 0.9
+                )
+                NSGraphicsContext.current?.cgContext.addPath(p)
+                NSGraphicsContext.current?.cgContext.fillPath()
             }
-            let dot = NSBezierPath(ovalIn: NSRect(x: center.x - 1.5, y: center.y - 1.5, width: 3.0, height: 3.0))
-            dot.fill()
             return true
         }
         img.isTemplate = true
