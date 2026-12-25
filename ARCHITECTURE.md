@@ -6,16 +6,16 @@ Peel is designed around a single non-negotiable invariant:
 
 ---
 
-## 1. Why a Hybrid Engine (Orchestrated by Rust)
+## 1. Hybrid Architecture (Swift UI & Native Helper + Rust Core Engine)
 
 Pure-Rust codec coverage is uneven for patented/complex formats (HEIC, H.264/HEVC, HDR10/Dolby Vision, VFR video, complex PDFs). Forcing everything through pure Rust creates subtle breakage.
 
-Peel uses a **hybrid architecture**:
+Peel splits responsibilities cleanly between **native Swift (~60%)** and **Rust (~35%)** (with ~5% Shell/Python build and bundling scripts):
 
-- **Rust (`core-engine`, `peel-cli`, daemon):** owns detection, routing, atomic file commits, concurrency limits, post-conversion verification, error reporting, and process lifecycle.
-- **FFmpeg + FFprobe (`engine-ffmpeg`):** handles video and audio codecs, containers, remuxing, tone-mapping, even-dimension scaling, and Apple Silicon VideoToolbox hardware acceleration.
-- **macOS Native Frameworks (`engine-macos`):** ImageIO (`sips`/CoreGraphics) for HEIC/JPEG/PNG/TIFF/ICC color spaces/EXIF orientation, PDFKit for PDF operations, Vision for QR/OCR.
-- **Pure Rust (`engine-pure`):** ZIP/TAR/GZIP archives and strict SRT/VTT subtitle parsing & conversion.
+- **Swift (`macos-ui/` — ~60% of the repo):** owns the native AppKit menu bar app, Liquid Glass radial wheel, Float Shelf, Shrink Sheet, Settings UI, and the `peel-native` helper calling ImageIO, CoreGraphics, PDFKit, and Vision (OCR, QR, background removal).
+- **Rust (`core-engine`, `peel-cli`, daemon — ~35% of the repo):** owns magic-byte detection, routing, atomic file commits, concurrency limits, post-conversion verification, error reporting, and process lifecycle.
+- **FFmpeg + FFprobe (`engine-ffmpeg`):** handles video and audio codecs, containers, remuxing, trimming, speed changes, loudness normalization, waveform video, and Apple Silicon VideoToolbox hardware acceleration.
+- **Pure Rust (`engine-pure`):** ZIP/TAR/GZIP archives, strict SRT/VTT subtitle parsing & conversion, SVG optimization, PSD header inspection, filename cleanup, Markdown→HTML, and CSV↔TSV.
 
 ---
 

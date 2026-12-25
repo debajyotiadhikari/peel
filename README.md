@@ -13,7 +13,7 @@
     <a href="https://github.com/debajyotiadhikari/peel/releases/latest"><img src="https://img.shields.io/github/v/release/debajyotiadhikari/peel?style=flat-square&color=FF5E1A&label=release" alt="Latest Release" /></a>
     <a href="https://github.com/debajyotiadhikari/peel/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/debajyotiadhikari/peel/ci.yml?style=flat-square&label=CI" alt="CI" /></a>
     <img src="https://img.shields.io/badge/macOS-13%2B%20Apple%20Silicon-111111?style=flat-square&logo=apple" alt="macOS Apple Silicon" />
-    <img src="https://img.shields.io/badge/engine-Rust%20%2B%20Swift-FF5E1A?style=flat-square&logo=rust&logoColor=white" alt="Rust + Swift" />
+    <img src="https://img.shields.io/badge/built%20with-Swift%20%2B%20Rust-FF5E1A?style=for-the-badge&logo=swift&logoColor=white" alt="Swift + Rust" />
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-30D158?style=flat-square" alt="MIT License" /></a>
     <a href="https://www.linkedin.com/in/debajyotiadhikari/"><img src="https://img.shields.io/badge/connect-LinkedIn-0A66C2?style=flat-square&logo=linkedin&logoColor=white" alt="Connect on LinkedIn" /></a>
   </p>
@@ -164,6 +164,8 @@ curl -fsSL https://raw.githubusercontent.com/debajyotiadhikari/peel/main/install
 1. **Header inspection** — checks the real file header instead of trusting extensions.
 2. **Atomic safe writes** — converts to a hidden `.peel-tmp-*` file first and never silently overwrites (`file (2).ext`).
 3. **Post-conversion check** — verifies container signatures, pixel dimensions, PDF pages, streams, duration, archive CRCs, and subtitle timestamps before saving.
+
+**How it's built:** Native **Swift** (~60%) powers the macOS AppKit interface, radial wheel, Float Shelf, Shrink Sheet, and `peel-native` Apple framework helper (ImageIO, CoreGraphics, PDFKit, Vision OCR & background removal). **Rust** (~35%) powers the core conversion engine, atomic file commits, magic-byte inspection, verification gates, FFmpeg orchestration, archives, subtitles, SVG/PSD, and document/table tools. Shell and Python (~5%) handle bundling and installation.
 
 ---
 
