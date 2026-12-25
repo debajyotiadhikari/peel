@@ -85,6 +85,7 @@ enum WheelMode: String {
 
 enum PeelThemeMode: String {
     case obsidianDark = "obsidian"
+    case lightFrosted = "light"
     case matchSystem = "system"
 }
 
@@ -116,13 +117,13 @@ enum PeelTheme {
 
     static func family(for format: String) -> PeelFamily {
         switch format.lowercased() {
-        case "jpg", "jpeg", "png", "heic", "webp", "tiff", "bmp", "gif": return .image
-        case "mp4", "mov", "mkv", "avi", "wmv", "webm":                  return .video
-        case "mp3", "m4a", "wav", "flac", "ogg", "opus", "aiff":         return .audio
-        case "pdf":                                                       return .document
-        case "srt", "vtt":                                                return .subtitle
-        case "zip", "tar", "tar.gz", "targz":                            return .archive
-        default:                                                          return .tool
+        case "jpg", "jpeg", "png", "heic", "webp", "tiff", "bmp", "gif":             return .image
+        case "mp4", "mov", "mkv", "avi", "wmv", "webm", "m4v", "flv", "ts", "3gp":  return .video
+        case "mp3", "m4a", "wav", "flac", "ogg", "opus", "aiff", "aac", "wma":      return .audio
+        case "pdf", "docx", "rtf", "txt", "html", "odt":                            return .document
+        case "srt", "vtt":                                                           return .subtitle
+        case "zip", "tar", "tar.gz", "targz":                                       return .archive
+        default:                                                                     return .tool
         }
     }
 
@@ -141,6 +142,10 @@ enum PeelTheme {
         case "avi":    return "legacy video"
         case "wmv":    return "windows media"
         case "webm":   return "vp9 • web"
+        case "m4v":    return "apple video"
+        case "flv":    return "flash video"
+        case "ts":     return "mpeg transport"
+        case "3gp":    return "mobile video"
         case "mp3":    return "universal audio"
         case "m4a":    return "aac • apple"
         case "wav":    return "uncompressed"
@@ -148,7 +153,14 @@ enum PeelTheme {
         case "ogg":    return "vorbis audio"
         case "opus":   return "tiny • voice"
         case "aiff":   return "studio pcm"
+        case "aac":    return "raw adts audio"
+        case "wma":    return "windows audio"
         case "pdf":    return "document"
+        case "docx":   return "word document"
+        case "rtf":    return "rich text"
+        case "txt":    return "plain text"
+        case "html":   return "web page"
+        case "odt":    return "opendocument"
         case "srt":    return "subrip cues"
         case "vtt":    return "web subtitles"
         case "zip":    return "zip archive"
@@ -158,9 +170,9 @@ enum PeelTheme {
         }
     }
 
-    /// Adaptive dual-ring layout: keeps every primary wedge wide & legible.
-    /// If > 8 valid formats exist, groups overflow families into curved sub-menu wedges.
-    static func buildConvertItems(formats: [String]) -> [WheelItem] {
+    /// Adaptive dual-ring layout: honors user's pinned favorites from Settings
+    /// and collapses overflow formats cleanly under `<FAMILY> ▸`.
+    static func buildConvertItems(formats: [String], pinned: [String] = []) -> [WheelItem] {
         let makeItem: (String) -> WheelItem = { fmt in
             let fam = family(for: fmt)
             return WheelItem(
@@ -178,41 +190,32 @@ enum PeelTheme {
             return formats.map(makeItem)
         }
 
-        // Partition by family while preserving deterministic order
-        var byFamily: [PeelFamily: [String]] = [:]
-        var familyOrder: [PeelFamily] = []
-        for fmt in formats {
-            let fam = family(for: fmt)
-            if byFamily[fam] == nil {
-                byFamily[fam] = []
-                familyOrder.append(fam)
-            }
-            byFamily[fam]?.append(fmt)
+        // Order favorites first when configured in Settings
+        let ordered: [String]
+        if !pinned.isEmpty {
+            let favs = pinned.filter { formats.contains($0) }
+            let rest = formats.filter { !favs.contains($0) }
+            ordered = favs + rest
+        } else {
+            ordered = formats
         }
 
-        // Place top 2 quick-pick formats per major family directly on primary ring,
-        // and collapse the rest cleanly under `<FAMILY> ▸`
-        var primary: [WheelItem] = []
-        for fam in familyOrder {
-            let group = byFamily[fam] ?? []
-            if group.count <= 3 {
-                primary.append(contentsOf: group.map(makeItem))
-            } else {
-                // Keep first item directly accessible + fold remainder into fan arc
-                primary.append(makeItem(group[0]))
-                let children = Array(group.dropFirst()).map(makeItem)
-                primary.append(WheelItem(
-                    id: "group:\(fam.rawValue)",
-                    label: fam.displayName + " ▸",
-                    subtitle: "\(children.count) formats",
-                    symbol: fam.symbolName,
-                    family: fam,
-                    children: children,
-                    actionKind: .group
-                ))
-            }
+        let topSix = Array(ordered.prefix(6)).map(makeItem)
+        let overflow = Array(ordered.dropFirst(6))
+        if overflow.isEmpty {
+            return topSix
         }
-        return primary
+        let moreChildren = overflow.map(makeItem)
+        let moreItem = WheelItem(
+            id: "group:more",
+            label: "MORE ▸",
+            subtitle: "\(moreChildren.count) more",
+            symbol: "ellipsis.circle.fill",
+            family: .tool,
+            children: moreChildren,
+            actionKind: .group
+        )
+        return topSix + [moreItem]
     }
 
     static func buildToolsItems(urls: [URL], sourceFormats: [String]) -> [WheelItem] {
@@ -311,6 +314,8 @@ enum PeelTheme {
         switch mode {
         case .obsidianDark:
             return true
+        case .lightFrosted:
+            return false
         case .matchSystem:
             let match = NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua])
             return match == .darkAqua

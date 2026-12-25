@@ -38,8 +38,18 @@ pub fn verify_output(path: &Path, expected: Format) -> Result<u64, ConversionErr
                 | (Format::Mov, Format::Mp4)
                 | (Format::Mp4, Format::M4a)
                 | (Format::M4a, Format::Mp4)
+                | (Format::Mp4, Format::M4v)
+                | (Format::M4v, Format::Mp4)
+                | (Format::Mp4, Format::ThreeGp)
+                | (Format::ThreeGp, Format::Mp4)
                 | (Format::Webm, Format::Mkv)
                 | (Format::Mkv, Format::Webm)
+                | (Format::Wmv, Format::Wma)
+                | (Format::Wma, Format::Wmv)
+                | (Format::Zip, Format::Docx)
+                | (Format::Zip, Format::Odt)
+                | (Format::Docx, Format::Zip)
+                | (Format::Odt, Format::Zip)
         );
         if !compatible {
             return Err(ConversionError::VerificationFailed {

@@ -29,7 +29,7 @@ swiftc -O \
   "$ROOT/macos-ui/peel-native.swift" \
   -o "$BUILD/peel-native"
 
-echo "==> 4/5 Compiling Peel.app (Optical Glass Dual-Ring UI)..."
+echo "==> 4/5 Compiling Peel.app v1.0.0 (Native macOS UI + Settings + Triggers)..."
 rm -rf "$APP_DIR"
 mkdir -p "$MACOS" "$RESOURCES"
 cp "$ROOT/target/release/peel" "$MACOS/peel"
@@ -40,17 +40,18 @@ chmod +x "$MACOS/peel" "$MACOS/peel-native"
 swiftc -O \
   -framework AppKit \
   -framework ApplicationServices \
+  -framework Carbon \
   -framework QuickLookThumbnailing \
-  -framework QuickLookUI \
-  -framework SwiftUI \
+  -framework ServiceManagement \
   -framework UniformTypeIdentifiers \
   "$ROOT/macos-ui/PeelTheme.swift" \
   "$ROOT/macos-ui/PeelIPC.swift" \
+  "$ROOT/macos-ui/PeelSettings.swift" \
   "$ROOT/macos-ui/PeelWheelView.swift" \
   "$ROOT/macos-ui/PeelApp.swift" \
   -o "$MACOS/PeelApp"
 
-echo "==> 5/5 Writing Info.plist..."
+echo "==> 5/5 Writing Info.plist (with native Finder NSServices)..."
 cat > "$CONTENTS/Info.plist" <<'EOF'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -69,15 +70,80 @@ cat > "$CONTENTS/Info.plist" <<'EOF'
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>0.2.0</string>
+    <string>1.0.0</string>
     <key>CFBundleVersion</key>
-    <string>2</string>
+    <string>100</string>
     <key>LSMinimumSystemVersion</key>
     <string>13.0</string>
     <key>LSUIElement</key>
     <true/>
     <key>NSHighResolutionCapable</key>
     <true/>
+    <key>NSAppleEventsUsageDescription</key>
+    <string>Peel reads your current Finder selection when you press the global shortcut (⌃⌥Space).</string>
+    <key>NSServices</key>
+    <array>
+        <dict>
+            <key>NSMenuItem</key>
+            <dict>
+                <key>default</key>
+                <string>Peel: Convert…</string>
+            </dict>
+            <key>NSMessage</key>
+            <string>peelConvertService</string>
+            <key>NSPortName</key>
+            <string>Peel</string>
+            <key>NSSendFileTypes</key>
+            <array>
+                <string>public.item</string>
+            </array>
+        </dict>
+        <dict>
+            <key>NSMenuItem</key>
+            <dict>
+                <key>default</key>
+                <string>Peel: Compress Copy</string>
+            </dict>
+            <key>NSMessage</key>
+            <string>peelCompressService</string>
+            <key>NSPortName</key>
+            <string>Peel</string>
+            <key>NSSendFileTypes</key>
+            <array>
+                <string>public.item</string>
+            </array>
+        </dict>
+        <dict>
+            <key>NSMenuItem</key>
+            <dict>
+                <key>default</key>
+                <string>Peel: Strip Metadata</string>
+            </dict>
+            <key>NSMessage</key>
+            <string>peelStripMetadataService</string>
+            <key>NSPortName</key>
+            <string>Peel</string>
+            <key>NSSendFileTypes</key>
+            <array>
+                <string>public.item</string>
+            </array>
+        </dict>
+        <dict>
+            <key>NSMenuItem</key>
+            <dict>
+                <key>default</key>
+                <string>Peel: Pack ZIP</string>
+            </dict>
+            <key>NSMessage</key>
+            <string>peelArchiveZipService</string>
+            <key>NSPortName</key>
+            <string>Peel</string>
+            <key>NSSendFileTypes</key>
+            <array>
+                <string>public.item</string>
+            </array>
+        </dict>
+    </array>
 </dict>
 </plist>
 EOF

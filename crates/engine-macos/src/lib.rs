@@ -22,6 +22,10 @@ pub fn find_native_helper() -> Option<PathBuf> {
 /// baking, Display P3 -> sRGB, real pixel read verification) and falls back cleanly
 /// to `/usr/bin/sips` when running the standalone CLI without the app bundle.
 pub fn convert(plan: &ConversionPlan, src: &Path, dst: &Path) -> Result<(), ConversionError> {
+    if matches!(plan.to, Format::Docx | Format::Rtf | Format::Txt | Format::Html | Format::Odt) {
+        return convert_via_textutil(plan.to, src, dst);
+    }
+
     let quality: f64 = match plan.preset {
         QualityPreset::Max => 0.96,
         QualityPreset::Balanced => 0.88,
@@ -121,6 +125,40 @@ pub fn verify_pdf_native(path: &Path) -> Result<(), ConversionError> {
     if !out.status.success() {
         return Err(ConversionError::VerificationFailed {
             stage: "pdfkit",
+            detail: String::from_utf8_lossy(&out.stderr).trim().to_string(),
+        });
+    }
+    Ok(())
+}
+
+fn convert_via_textutil(to: Format, src: &Path, dst: &Path) -> Result<(), ConversionError> {
+    let fmt = match to {
+        Format::Docx => "docx",
+        Format::Rtf => "rtf",
+        Format::Txt => "txt",
+        Format::Html => "html",
+        Format::Odt => "odt",
+        _ => {
+            return Err(ConversionError::EngineFailed {
+                engine: "textutil",
+                detail: format!("unsupported document target: {to:?}"),
+            });
+        }
+    };
+    let out = Command::new("/usr/bin/textutil")
+        .arg("-convert")
+        .arg(fmt)
+        .arg("-output")
+        .arg(dst)
+        .arg(src)
+        .output()
+        .map_err(|e| ConversionError::EngineFailed {
+            engine: "textutil",
+            detail: format!("failed to launch /usr/bin/textutil: {e}"),
+        })?;
+    if !out.status.success() {
+        return Err(ConversionError::EngineFailed {
+            engine: "textutil",
             detail: String::from_utf8_lossy(&out.stderr).trim().to_string(),
         });
     }

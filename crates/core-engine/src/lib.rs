@@ -21,7 +21,7 @@ pub enum Family {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Format {
-    // Images
+    // Images (7)
     Jpg,
     Png,
     Heic,
@@ -29,14 +29,18 @@ pub enum Format {
     Tiff,
     Bmp,
     Gif,
-    // Video
+    // Video (10)
     Mp4,
     Mov,
     Mkv,
     Avi,
     Wmv,
     Webm,
-    // Audio
+    M4v,
+    Flv,
+    Ts,
+    ThreeGp,
+    // Audio (9)
     Mp3,
     M4a,
     Wav,
@@ -44,12 +48,19 @@ pub enum Format {
     Ogg,
     Opus,
     Aiff,
-    // Document
+    Aac,
+    Wma,
+    // Documents (6)
     Pdf,
-    // Subtitles
+    Docx,
+    Rtf,
+    Txt,
+    Html,
+    Odt,
+    // Subtitles (2)
     Srt,
     Vtt,
-    // Archives
+    // Archives (3)
     Zip,
     Tar,
     TarGz,
@@ -59,9 +70,11 @@ impl Format {
     pub fn family(self) -> Family {
         match self {
             Format::Jpg | Format::Png | Format::Heic | Format::Webp | Format::Tiff | Format::Bmp | Format::Gif => Family::Image,
-            Format::Mp4 | Format::Mov | Format::Mkv | Format::Avi | Format::Wmv | Format::Webm => Family::Video,
-            Format::Mp3 | Format::M4a | Format::Wav | Format::Flac | Format::Ogg | Format::Opus | Format::Aiff => Family::Audio,
-            Format::Pdf => Family::Document,
+            Format::Mp4 | Format::Mov | Format::Mkv | Format::Avi | Format::Wmv | Format::Webm
+            | Format::M4v | Format::Flv | Format::Ts | Format::ThreeGp => Family::Video,
+            Format::Mp3 | Format::M4a | Format::Wav | Format::Flac | Format::Ogg | Format::Opus
+            | Format::Aiff | Format::Aac | Format::Wma => Family::Audio,
+            Format::Pdf | Format::Docx | Format::Rtf | Format::Txt | Format::Html | Format::Odt => Family::Document,
             Format::Srt | Format::Vtt => Family::Subtitle,
             Format::Zip | Format::Tar | Format::TarGz => Family::Archive,
         }
@@ -82,6 +95,10 @@ impl Format {
             Format::Avi => "avi",
             Format::Wmv => "wmv",
             Format::Webm => "webm",
+            Format::M4v => "m4v",
+            Format::Flv => "flv",
+            Format::Ts => "ts",
+            Format::ThreeGp => "3gp",
             Format::Mp3 => "mp3",
             Format::M4a => "m4a",
             Format::Wav => "wav",
@@ -89,7 +106,14 @@ impl Format {
             Format::Ogg => "ogg",
             Format::Opus => "opus",
             Format::Aiff => "aiff",
+            Format::Aac => "aac",
+            Format::Wma => "wma",
             Format::Pdf => "pdf",
+            Format::Docx => "docx",
+            Format::Rtf => "rtf",
+            Format::Txt => "txt",
+            Format::Html => "html",
+            Format::Odt => "odt",
             Format::Srt => "srt",
             Format::Vtt => "vtt",
             Format::Zip => "zip",
@@ -113,6 +137,10 @@ impl Format {
             "avi" => Some(Format::Avi),
             "wmv" => Some(Format::Wmv),
             "webm" => Some(Format::Webm),
+            "m4v" => Some(Format::M4v),
+            "flv" => Some(Format::Flv),
+            "ts" | "m2ts" => Some(Format::Ts),
+            "3gp" => Some(Format::ThreeGp),
             "mp3" => Some(Format::Mp3),
             "m4a" => Some(Format::M4a),
             "wav" => Some(Format::Wav),
@@ -120,7 +148,14 @@ impl Format {
             "ogg" => Some(Format::Ogg),
             "opus" => Some(Format::Opus),
             "aiff" | "aif" => Some(Format::Aiff),
+            "aac" => Some(Format::Aac),
+            "wma" => Some(Format::Wma),
             "pdf" => Some(Format::Pdf),
+            "docx" => Some(Format::Docx),
+            "rtf" => Some(Format::Rtf),
+            "txt" | "text" => Some(Format::Txt),
+            "html" | "htm" => Some(Format::Html),
+            "odt" => Some(Format::Odt),
             "srt" => Some(Format::Srt),
             "vtt" => Some(Format::Vtt),
             "zip" => Some(Format::Zip),

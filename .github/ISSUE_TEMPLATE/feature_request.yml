@@ -1,0 +1,11 @@
+name: Format / Feature Request
+description: Suggest a new format pair or workflow improvement
+labels: [enhancement]
+body:
+  - type: textarea
+    id: details
+    attributes:
+      label: Requested format(s) or feature
+      placeholder: e.g. AVIF → PNG, or custom filename templates
+    validations:
+      required: true

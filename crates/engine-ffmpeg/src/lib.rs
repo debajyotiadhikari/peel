@@ -208,7 +208,7 @@ where
         }
     } else {
         match plan.to {
-            Format::Mp4 | Format::Mov => {
+            Format::Mp4 | Format::Mov | Format::M4v => {
                 cmd.arg("-map").arg("0:v:0");
                 if src_info.has_audio {
                     cmd.arg("-map").arg("0:a:0?");
@@ -232,6 +232,45 @@ where
                     .arg("+faststart");
                 if src_info.has_audio {
                     cmd.arg("-c:a").arg("aac").arg("-b:a").arg(audio_bitrate);
+                }
+            }
+            Format::Flv => {
+                cmd.arg("-map").arg("0:v:0");
+                if src_info.has_audio {
+                    cmd.arg("-map").arg("0:a:0?");
+                }
+                cmd.arg("-vf").arg("scale=trunc(iw/2)*2:trunc(ih/2)*2")
+                    .arg("-c:v").arg("flv1")
+                    .arg("-pix_fmt").arg("yuv420p")
+                    .arg("-q:v").arg("4");
+                if src_info.has_audio {
+                    cmd.arg("-c:a").arg("libmp3lame").arg("-ar").arg("44100").arg("-b:a").arg("128k");
+                }
+            }
+            Format::Ts => {
+                cmd.arg("-map").arg("0:v:0");
+                if src_info.has_audio {
+                    cmd.arg("-map").arg("0:a:0?");
+                }
+                cmd.arg("-vf").arg("scale=trunc(iw/2)*2:trunc(ih/2)*2")
+                    .arg("-c:v").arg("libx264")
+                    .arg("-pix_fmt").arg("yuv420p")
+                    .arg("-crf").arg(crf_h264);
+                if src_info.has_audio {
+                    cmd.arg("-c:a").arg("aac").arg("-b:a").arg(audio_bitrate);
+                }
+            }
+            Format::ThreeGp => {
+                cmd.arg("-map").arg("0:v:0");
+                if src_info.has_audio {
+                    cmd.arg("-map").arg("0:a:0?");
+                }
+                cmd.arg("-vf").arg("scale=trunc(iw/2)*2:trunc(ih/2)*2")
+                    .arg("-c:v").arg("libx264")
+                    .arg("-pix_fmt").arg("yuv420p")
+                    .arg("-crf").arg(crf_h264);
+                if src_info.has_audio {
+                    cmd.arg("-c:a").arg("aac").arg("-ar").arg("44100").arg("-b:a").arg("96k");
                 }
             }
             Format::Mkv => {
@@ -313,6 +352,12 @@ where
             }
             Format::Aiff => {
                 cmd.arg("-map").arg("0:a:0").arg("-vn").arg("-c:a").arg("pcm_s16be");
+            }
+            Format::Aac => {
+                cmd.arg("-map").arg("0:a:0").arg("-vn").arg("-c:a").arg("aac").arg("-b:a").arg(audio_bitrate);
+            }
+            Format::Wma => {
+                cmd.arg("-map").arg("0:a:0").arg("-vn").arg("-c:a").arg("wmav2").arg("-b:a").arg(audio_bitrate);
             }
             other => {
                 return Err(ConversionError::EngineFailed {

@@ -1,0 +1,30 @@
+name: Bug Report
+description: Report a broken conversion, crash, or UI issue
+labels: [bug]
+body:
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version & chip
+      placeholder: macOS 15.x, Apple M3 Pro
+    validations:
+      required: true
+  - type: input
+    id: peel_version
+    attributes:
+      label: Peel version
+      placeholder: v1.0.0
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: What happened? (include source → target format)
+      placeholder: e.g. Dragged sample.heic → WebP, got error...
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Output of `peel doctor`
+      render: shell

@@ -453,9 +453,8 @@ final class PeelWheelView: NSView {
         let dist = hypot(pt.x - center.x, pt.y - center.y)
 
         if dist < hubRadius {
-            if primaryItems.isEmpty {
-                onPickFilesRequested?()
-            } else {
+            // Never pop open a surprise modal file picker on empty click!
+            if !primaryItems.isEmpty {
                 onCancelRequested?()
             }
             return
@@ -466,8 +465,6 @@ final class PeelWheelView: NSView {
         if let hit = hitTestItem(point: pt), !hit.isGroup {
             selectedAccentColor = hit.family.accentColor
             onClickExecute?(hit)
-        } else if primaryItems.isEmpty {
-            onPickFilesRequested?()
         }
     }
 
@@ -766,9 +763,9 @@ final class PeelWheelView: NSView {
         switch visualState {
         case .idle:
             if primaryItems.isEmpty {
-                drawCenterIcon = "plus.circle.fill"
+                drawCenterIcon = "tray.and.arrow.down.fill"
                 mainText = "DROP FILE"
-                subText = "or click here"
+                subText = "or right-click"
             }
         case .probing:
             mainText = "PROBE"

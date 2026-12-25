@@ -1,0 +1,52 @@
+name: Release (macOS Apple Silicon)
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install media tools
+        run: brew install ffmpeg webp exiftool
+
+      - name: Build Peel.app
+        run: |
+          chmod +x scripts/build_app.sh scripts/build_dmg.sh
+          ./scripts/build_app.sh
+
+      - name: Package .dmg, .zip, CLI .tar.gz, and SHA256SUMS.txt
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          ./scripts/build_dmg.sh "$VERSION"
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            build/dist/Peel-*-arm64.dmg
+            build/dist/Peel-*-arm64.zip
+            build/dist/Peel-*-cli-arm64.tar.gz
+            build/dist/SHA256SUMS.txt
+          body: |
+            ## Install Peel on macOS (Apple Silicon)
+
+            ### One-Line Installer (Recommended)
+            ```bash
+            curl -fsSL https://raw.githubusercontent.com/debajyotiadhikari/peel/main/install.sh | bash
+            ```
+
+            ### Manual Download
+            Download **`Peel-*-arm64.dmg`** (drag `Peel.app` to `Applications`) or **`Peel-*-arm64.zip`** below.
+            > Note: Peel is ad-hoc signed. If macOS Gatekeeper warns on a browser download, open **System Settings → Privacy & Security → Open Anyway**, or use the one-line Terminal installer above.

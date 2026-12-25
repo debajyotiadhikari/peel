@@ -1,80 +1,119 @@
-# Peel
+<div align="center">
+  <img src="docs/assets/icon.png" width="112" height="112" alt="Peel App Icon" />
+  <h1>Peel</h1>
+  <p><strong>Fast, private, zero-click radial file converter for macOS — powered by Rust.</strong></p>
+  <p>37 verified formats · 300+ conversion pairs · 100% offline · 0% idle CPU</p>
 
-**Optical-glass local file converter for macOS, powered by Rust.**  
-Clean-room, open-source alternative to zero-click radial wheel converters — engineered around one rule: **no broken, corrupt, or silently wrong files ever reach disk.**
-
-- **100% offline.** Your files never leave your Mac.
-- **Zero-trust verification.** Every output is re-opened, structurally verified (magic bytes, FFprobe streams/duration, ImageIO dimensions, PDFKit page count, archive CRC/streaming read, strict subtitle timestamps), and atomically renamed into place.
-- **Optical Glass Dual-Ring Wheel.** Borderless frosted HUD, semantic color families with SF Symbols, direct drop-on-wedge conversion, Force Touch haptics, live QuickLook hub thumbnails, and smooth radial progress arcs.
-- **3 Context Wheels:**
-  - **`Shift + Drag`** → **Convert Wheel** (smart dual-ring grouping when > 8 formats; press `Option` to cycle `MAX` / `BALANCED` / `COMPACT`)
-  - **`Cmd + Drag`** → **Tools Wheel** (Shrink/Compress, Strip Metadata, Merge/Split PDF, Vision QR Scan, Pack ZIP/TAR.GZ)
-  - **`Ctrl + Drag`** → **Actions Wheel** (AirDrop, Floating Shelf, Copy Path, Open Terminal, Quick Look)
-- **Clean Shut Down.** Prominent **Shut Down Peel** button in the menu bar kills all active child FFmpeg process groups (`killpg`), sweeps leftover `.peel-tmp-*` files, and exits with zero orphan processes.
+  <p>
+    <a href="https://github.com/debajyotiadhikari/peel/releases/latest"><img src="https://img.shields.io/github/v/release/debajyotiadhikari/peel?style=flat-square&color=FF9F0A&label=release" alt="Latest Release" /></a>
+    <a href="https://github.com/debajyotiadhikari/peel/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/debajyotiadhikari/peel/ci.yml?style=flat-square&label=CI" alt="CI" /></a>
+    <img src="https://img.shields.io/badge/macOS-13%2B%20Apple%20Silicon-111111?style=flat-square&logo=apple" alt="macOS Apple Silicon" />
+    <img src="https://img.shields.io/badge/engine-Rust-DEA584?style=flat-square&logo=rust&logoColor=white" alt="Rust" />
+    <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-30D158?style=flat-square" alt="MIT License" /></a>
+  </p>
+</div>
 
 ---
 
-## Quick Start (macOS Apple Silicon)
+## Install in 10 Seconds
 
-### 1. Install Dependencies
+### One-Line Installer (Recommended — macOS Apple Silicon)
 ```bash
-brew install rust ffmpeg webp exiftool
+curl -fsSL https://raw.githubusercontent.com/debajyotiadhikari/peel/main/install.sh | bash
 ```
+Checks Homebrew deps (`ffmpeg`, `webp`, `exiftool`), downloads the latest release `.zip`, **verifies `SHA256SUMS.txt`**, installs `/Applications/Peel.app`, links `/opt/homebrew/bin/peel`, and launches silently into your menu bar.
 
-### 2. Build & Launch `Peel.app` (v0.2.0)
+### Download `.dmg` or `.zip`
+- Grab **`Peel-1.0.0-arm64.dmg`** (drag to `Applications`), **`Peel-1.0.0-arm64.zip`**, or the standalone CLI from **[GitHub Releases](https://github.com/debajyotiadhikari/peel/releases/latest)**.
+- *Gatekeeper note:* Peel is currently ad-hoc signed (no paid Apple Developer ID notarization yet). If macOS warns on a browser download, open **System Settings → Privacy & Security → Open Anyway**, or use the one-line installer above.
+
+### Build from Source
 ```bash
+git clone https://github.com/debajyotiadhikari/peel.git
+cd peel
+brew install rust ffmpeg webp exiftool
 ./scripts/build_app.sh
 open build/Peel.app
 ```
-`build_app.sh` compiles:
-- `target/release/peel` (Rust core engine + persistent NDJSON `peel serve` daemon)
-- `build/peel-native` (CoreGraphics/ImageIO alpha flattening + EXIF orientation + PDFKit + Vision QR)
-- `build/AppIcon.icns` (procedural macOS HIG squircle icon across all 10 sizes)
-- `build/Peel.app` (self-contained ad-hoc signed bundle)
 
-### 3. CLI Usage
+### Uninstall
 ```bash
-# Convert with quality preset (max | balanced | compact)
-./target/release/peel convert photo.heic --to webp --preset balanced
-
-# Compress, strip metadata, or pack archives
-./target/release/peel compress video.mp4 --preset compact
-./target/release/peel strip-metadata photo.jpg
-./target/release/peel archive ./file1 ./file2 --to targz
-
-# Health check, format matrix, and clean shutdown
-./target/release/peel doctor
-./target/release/peel matrix
-./target/release/peel shutdown
+curl -fsSL https://raw.githubusercontent.com/debajyotiadhikari/peel/main/install.sh | bash -s -- --uninstall
 ```
 
 ---
 
-## Architecture
+## How Peel Works
 
-- [ARCHITECTURE.md](./ARCHITECTURE.md) — 6-stage atomic pipeline, verification gates, and process lifecycle.
-- [FORMAT_MATRIX.md](./FORMAT_MATRIX.md) — every supported `(source, target)` pair and engine assignment.
+<p align="center">
+  <img src="docs/assets/workflow.jpg" alt="Peel 3-Stage Architecture — Summon, Verify, Deliver" width="100%" />
+</p>
 
-```text
-peel/
-├── crates/
-│   ├── core-engine/    # magic-byte probe, typed matrix, atomic temp writer, strict verifier
-│   ├── engine-ffmpeg/  # FFmpeg/FFprobe, attached_pic filter, HDR BT.709, killpg, progress pipe
-│   ├── engine-macos/   # peel-native ImageIO/PDFKit bridge (+ sips fallback)
-│   ├── engine-pure/    # streaming ZIP/TAR/TAR.GZ + strict SRT/VTT timestamp parser
-│   └── peel-cli/       # CLI + persistent NDJSON `peel serve` daemon
-├── macos-ui/
-│   ├── PeelTheme.swift      # semantic colors, SF Symbols, dual-ring layout, template icon
-│   ├── PeelIPC.swift        # NDJSON client for `peel serve` + `peel-native`
-│   ├── PeelWheelView.swift  # borderless frosted-glass radial wheel + haptics + spring physics
-│   ├── PeelApp.swift        # 3 wheels, toast pill, shelf pocket, control center, Shut Down
-│   └── peel-native.swift    # ImageIO/CoreGraphics white-alpha flatten, PDFKit, Vision QR
-└── scripts/
-    ├── generate_icon.swift  # procedural AppIcon.icns generator
-    ├── generate_corpus.sh   # edge-case test corpus generator
-    └── build_app.sh         # builds complete self-contained Peel.app
+Peel launches **silently in your menu bar** (`~0.0%` idle CPU, zero startup popups, never opens a file picker unexpectedly). Summon it only when you want it:
+
+| Trigger | Where It Works | Permission |
+|---|---|---|
+| **Right-Click → Quick Actions / Services** | Finder, Desktop, Downloads, Open/Save dialogs (`Peel: Convert…`, `Compress Copy`, `Strip Metadata`, `Pack ZIP`) | None |
+| **Global Hotkey (`⌃⌥Space`)** | Acts directly on your current Finder selection | Automation (Finder) |
+| **Modifier + Drag** | `Shift` Convert · `Cmd` Tools · `Ctrl` Actions (customizable dwell) | Accessibility |
+| **Drop on Menu Bar Icon** | Drag any file straight onto the spiral Peel icon | None |
+
+---
+
+## Preview
+
+| Image Wheel & Hover | Dual-Ring Video Fan (`MORE ▸`) |
+| :---: | :---: |
+| <img src="docs/assets/wheel-image.png" width="380" alt="Image Wheel" /> | <img src="docs/assets/wheel-video-fan.png" width="380" alt="Video Dual-Ring Fan" /> |
+
+| Progress Puck | Verified Commit |
+| :---: | :---: |
+| <img src="docs/assets/wheel-progress.png" width="380" alt="Progress Puck" /> | <img src="docs/assets/wheel-done.png" width="380" alt="Verified Done" /> |
+
+---
+
+## 37 Verified Formats (300+ Conversion Pairs)
+
+<details>
+<summary><strong>Click to expand full format table</strong></summary>
+
+| Family | Formats | Engine |
+|---|---|---|
+| **Images (7)** | `JPG`, `PNG`, `HEIC`, `WebP`, `TIFF`, `BMP`, `GIF` (+ `→ PDF`) | `peel-native` (CoreGraphics/ImageIO) + `cwebp` |
+| **Video (10)** | `MP4`, `MOV`, `MKV`, `AVI`, `WMV`, `WebM`, `M4V`, `FLV`, `TS`, `3GP` (+ `→ GIF` / audio) | FFmpeg + FFprobe (`-nostdin`, `killpg`, HDR BT.709) |
+| **Audio (9)** | `MP3`, `M4A`, `WAV`, `FLAC`, `OGG`, `Opus`, `AIFF`, `AAC`, `WMA` | FFmpeg + FFprobe |
+| **Documents (6)** | `PDF` (image → PDF, merge, split, verify), `DOCX`, `RTF`, `TXT`, `HTML`, `ODT` | PDFKit + built-in macOS `textutil` |
+| **Subtitles (2)** | `SRT`, `VTT` (strict timestamp token parser) | Pure Rust |
+| **Archives (3)** | `ZIP`, `TAR`, `TAR.GZ` (streaming, path-traversal safe) | Pure Rust |
+
+</details>
+
+Customize which **favorite formats** sit on your primary ring anytime via **Peel Settings (`⌘,`) → Formats**.
+
+---
+
+## Zero-Broken-Files Guarantee
+
+1. **Magic-byte deep probe** — never trusts file extensions (handles MKV/WebM EBML, MPEG-TS sync bytes, 3GP/HEIC `ftyp`, WMA/WMV ASF, and filters MP3 `attached_pic` cover art).
+2. **Atomic temp writes** — writes to `.peel-tmp-<uuid>.<ext>` in the same folder with collision-safe naming (`file (2).ext`).
+3. **Mandatory verification gate** — re-opens & validates magic bytes, FFprobe streams/duration, ImageIO pixel dimensions, PDFKit page count, archive streaming CRCs, and monotonic subtitle cues.
+4. **Clean Shut Down** — clicking **Shut Down** in the menu bar or Settings kills all active child FFmpeg process groups (`killpg`), sweeps `.peel-tmp-*` files, and exits cleanly.
+
+---
+
+## CLI Usage
+
+```bash
+peel convert photo.heic --to webp --preset balanced
+peel compress clip.mp4 --preset compact
+peel strip-metadata photo.jpg
+peel archive ./file1 ./file2 --to targz
+peel doctor
+peel matrix
+peel shutdown
 ```
 
-## License
+## Contributing & Security
 
-MIT — see [LICENSE](./LICENSE).
+- [CONTRIBUTING.md](CONTRIBUTING.md) · [SECURITY.md](SECURITY.md) · [CHANGELOG.md](CHANGELOG.md) · [ARCHITECTURE.md](ARCHITECTURE.md) · [FORMAT_MATRIX.md](FORMAT_MATRIX.md)
+- Licensed under [MIT](LICENSE).

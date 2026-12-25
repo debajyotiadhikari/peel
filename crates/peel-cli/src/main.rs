@@ -670,6 +670,7 @@ fn run_doctor() -> Vec<DoctorCheck> {
         check_bin("ffprobe", &["-version"], true),
         check_bin("cwebp", &["-version"], true),
         check_bin("/usr/bin/sips", &["--version"], true),
+        check_bin("/usr/bin/textutil", &["-help"], true),
         check_bin("exiftool", &["-ver"], false),
     ]
 }

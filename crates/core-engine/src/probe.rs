@@ -51,10 +51,17 @@ pub fn probe_file(path: &Path) -> Result<ProbeInfo, ConversionError> {
             "image/bmp" => Some(Format::Bmp),
             "image/gif" => Some(Format::Gif),
             "application/pdf" => Some(Format::Pdf),
-            "application/zip" => Some(Format::Zip),
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document" => Some(Format::Docx),
+            "application/vnd.oasis.opendocument.text" => Some(Format::Odt),
+            "application/rtf" | "text/rtf" => Some(Format::Rtf),
+            "text/html" => Some(Format::Html),
+            "application/zip" => match ext_hint.as_str() {
+                "docx" => Some(Format::Docx),
+                "odt" => Some(Format::Odt),
+                _ => Some(Format::Zip),
+            },
             "application/x-tar" => Some(Format::Tar),
             "application/gzip" => {
-                // Distinguish .tar.gz from a standalone .gz payload by peeking for TAR `ustar` magic.
                 if is_tar_gz(path) {
                     Some(Format::TarGz)
                 } else {
@@ -63,6 +70,7 @@ pub fn probe_file(path: &Path) -> Result<ProbeInfo, ConversionError> {
             }
             "video/mp4" => match ext_hint.as_str() {
                 "m4a" => Some(Format::M4a),
+                "m4v" => Some(Format::M4v),
                 "mov" => Some(Format::Mov),
                 _ => Some(Format::Mp4),
             },
@@ -71,13 +79,19 @@ pub fn probe_file(path: &Path) -> Result<ProbeInfo, ConversionError> {
             "video/x-msvideo" => Some(Format::Avi),
             "video/x-ms-wmv" => Some(Format::Wmv),
             "video/webm" => Some(Format::Webm),
+            "video/x-m4v" => Some(Format::M4v),
+            "video/x-flv" => Some(Format::Flv),
+            "video/mp2t" => Some(Format::Ts),
+            "video/3gpp" | "video/3gpp2" => Some(Format::ThreeGp),
             "audio/mpeg" => Some(Format::Mp3),
             "audio/m4a" | "audio/x-m4a" => Some(Format::M4a),
+            "audio/aac" | "audio/x-aac" => Some(Format::Aac),
             "audio/wav" | "audio/x-wav" => Some(Format::Wav),
             "audio/flac" | "audio/x-flac" => Some(Format::Flac),
             "audio/ogg" => Some(Format::Ogg),
             "audio/opus" => Some(Format::Opus),
             "audio/aiff" | "audio/x-aiff" => Some(Format::Aiff),
+            "audio/x-ms-wma" => Some(Format::Wma),
             _ => None,
         };
 
@@ -118,9 +132,27 @@ pub fn probe_file(path: &Path) -> Result<ProbeInfo, ConversionError> {
                 mime: "video/quicktime".to_string(),
             });
         }
+        if matches!(brand, b"3gp4" | b"3gp5" | b"3gp6" | b"3gp7" | b"3g2a" | b"3g2b") {
+            return Ok(ProbeInfo {
+                format: Format::ThreeGp,
+                size_bytes: meta.len(),
+                has_alpha_hint: false,
+                mime: "video/3gpp".to_string(),
+            });
+        }
     }
 
-    // 3. Check text-based subtitle formats (strict UTF-8)
+    // 2b. MPEG-TS sync byte `0x47` every 188 bytes
+    if header.len() >= 377 && header[0] == 0x47 && header[188] == 0x47 && header[376] == 0x47 {
+        return Ok(ProbeInfo {
+            format: Format::Ts,
+            size_bytes: meta.len(),
+            has_alpha_hint: false,
+            mime: "video/mp2t".to_string(),
+        });
+    }
+
+    // 3. Check text-based subtitle & document formats (strict UTF-8)
     if let Ok(text) = std::str::from_utf8(&header) {
         let trimmed = text.trim_start_matches('\u{feff}').trim_start();
         if trimmed.starts_with("WEBVTT") {
@@ -137,6 +169,31 @@ pub fn probe_file(path: &Path) -> Result<ProbeInfo, ConversionError> {
                 size_bytes: meta.len(),
                 has_alpha_hint: false,
                 mime: "application/x-subrip".to_string(),
+            });
+        }
+        if trimmed.starts_with("{\\rtf") {
+            return Ok(ProbeInfo {
+                format: Format::Rtf,
+                size_bytes: meta.len(),
+                has_alpha_hint: false,
+                mime: "application/rtf".to_string(),
+            });
+        }
+        let lower = trimmed.to_ascii_lowercase();
+        if lower.starts_with("<!doctype html") || lower.starts_with("<html") {
+            return Ok(ProbeInfo {
+                format: Format::Html,
+                size_bytes: meta.len(),
+                has_alpha_hint: false,
+                mime: "text/html".to_string(),
+            });
+        }
+        if matches!(ext_hint.as_str(), "txt" | "text") {
+            return Ok(ProbeInfo {
+                format: Format::Txt,
+                size_bytes: meta.len(),
+                has_alpha_hint: false,
+                mime: "text/plain".to_string(),
             });
         }
     }

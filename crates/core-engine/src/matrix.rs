@@ -67,6 +67,11 @@ pub fn plan_with_preset(
         (Family::Image, Family::Image, _, _)
         | (Family::Image, Family::Document, _, Format::Pdf) => Engine::MacosNative,
 
+        // Rich Text / Office Documents (macOS built-in `/usr/bin/textutil`)
+        (Family::Document, Family::Document,
+            Format::Docx | Format::Rtf | Format::Txt | Format::Html | Format::Odt,
+            Format::Docx | Format::Rtf | Format::Txt | Format::Html | Format::Odt) => Engine::MacosNative,
+
         // Video -> Video / GIF / Audio
         (Family::Video, Family::Video, _, _)
         | (Family::Video, Family::Image, _, Format::Gif)
@@ -130,6 +135,10 @@ pub const ALL_FORMATS: &[Format] = &[
     Format::Avi,
     Format::Wmv,
     Format::Webm,
+    Format::M4v,
+    Format::Flv,
+    Format::Ts,
+    Format::ThreeGp,
     Format::Mp3,
     Format::M4a,
     Format::Wav,
@@ -137,7 +146,14 @@ pub const ALL_FORMATS: &[Format] = &[
     Format::Ogg,
     Format::Opus,
     Format::Aiff,
+    Format::Aac,
+    Format::Wma,
     Format::Pdf,
+    Format::Docx,
+    Format::Rtf,
+    Format::Txt,
+    Format::Html,
+    Format::Odt,
     Format::Srt,
     Format::Vtt,
     Format::Zip,

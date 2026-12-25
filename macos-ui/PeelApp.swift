@@ -1,8 +1,7 @@
 import AppKit
 import ApplicationServices
+import Carbon.HIToolbox
 import QuickLookThumbnailing
-import QuickLookUI
-import SwiftUI
 
 // MARK: - Floating Glass Toast Pill
 
@@ -11,9 +10,6 @@ final class ToastPanelController {
     private var dismissTimer: Timer?
     private var showAction: (() -> Void)?
     private var copyAction: (() -> Void)?
-    private var quickLookAction: (() -> Void)?
-    private var detailsExpanded = false
-    private var fullDetail = ""
 
     func show(
         title: String,
@@ -21,14 +17,12 @@ final class ToastPanelController {
         isSuccess: Bool,
         outputPath: String?,
         errorDetail: String? = nil,
+        duration: Double = 4.0,
         anchor: NSPoint
     ) {
         dismiss()
-        fullDetail = errorDetail ?? ""
-        detailsExpanded = false
-
         let width: CGFloat = 340
-        let height: CGFloat = errorDetail == nil ? 64 : 88
+        let height: CGFloat = errorDetail == nil ? 62 : 88
 
         let p = NSPanel(
             contentRect: NSRect(x: anchor.x - width / 2, y: anchor.y - height / 2, width: width, height: height),
@@ -43,30 +37,29 @@ final class ToastPanelController {
         p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
 
         let bg = NSVisualEffectView(frame: NSRect(x: 0, y: 0, width: width, height: height))
-        bg.material = .hudWindow
+        bg.material = .popover
         bg.blendingMode = .behindWindow
         bg.state = .active
         bg.wantsLayer = true
-        bg.layer?.cornerRadius = 16
-        bg.layer?.borderWidth = 1
+        bg.layer?.cornerRadius = 14
+        bg.layer?.borderWidth = 0.75
         bg.layer?.borderColor = (isSuccess ? PeelTheme.successColor : PeelTheme.errorColor).withAlphaComponent(0.55).cgColor
-        bg.appearance = NSAppearance(named: .darkAqua)
 
-        let icon = NSImageView(frame: NSRect(x: 14, y: height - 42, width: 24, height: 24))
+        let icon = NSImageView(frame: NSRect(x: 14, y: height - 42, width: 22, height: 22))
         icon.image = NSImage(systemSymbolName: isSuccess ? "checkmark.seal.fill" : "exclamationmark.triangle.fill", accessibilityDescription: nil)
         icon.contentTintColor = isSuccess ? PeelTheme.successColor : PeelTheme.errorColor
 
         let titleLbl = NSTextField(labelWithString: title)
-        titleLbl.font = NSFont.systemFont(ofSize: 12.5, weight: .bold)
-        titleLbl.textColor = .white
+        titleLbl.font = .systemFont(ofSize: 12.5, weight: .semibold)
+        titleLbl.textColor = .labelColor
         titleLbl.lineBreakMode = .byTruncatingMiddle
-        titleLbl.frame = NSRect(x: 46, y: height - 28, width: 215, height: 18)
+        titleLbl.frame = NSRect(x: 44, y: height - 27, width: 215, height: 18)
 
         let subLbl = NSTextField(labelWithString: subtitle)
-        subLbl.font = NSFont.monospacedDigitSystemFont(ofSize: 10.5, weight: .medium)
-        subLbl.textColor = NSColor.white.withAlphaComponent(0.72)
+        subLbl.font = .monospacedDigitSystemFont(ofSize: 10.5, weight: .regular)
+        subLbl.textColor = .secondaryLabelColor
         subLbl.lineBreakMode = .byTruncatingTail
-        subLbl.frame = NSRect(x: 46, y: height - 45, width: 215, height: 15)
+        subLbl.frame = NSRect(x: 44, y: height - 44, width: 215, height: 15)
 
         bg.addSubview(icon)
         bg.addSubview(titleLbl)
@@ -74,16 +67,15 @@ final class ToastPanelController {
 
         if let path = outputPath, isSuccess {
             showAction = { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)]) }
-            quickLookAction = { NSWorkspace.shared.open(URL(fileURLWithPath: path)) }
             let showBtn = NSButton(title: "Show", target: self, action: #selector(handleShow))
             showBtn.bezelStyle = .rounded
             showBtn.controlSize = .small
-            showBtn.frame = NSRect(x: width - 72, y: height - 38, width: 58, height: 24)
+            showBtn.frame = NSRect(x: width - 74, y: height - 38, width: 58, height: 24)
             bg.addSubview(showBtn)
         } else if let err = errorDetail, !err.isEmpty {
             let errLbl = NSTextField(wrappingLabelWithString: err)
-            errLbl.font = NSFont.monospacedSystemFont(ofSize: 9.5, weight: .regular)
-            errLbl.textColor = PeelTheme.errorColor.withAlphaComponent(0.92)
+            errLbl.font = .monospacedSystemFont(ofSize: 9.5, weight: .regular)
+            errLbl.textColor = PeelTheme.errorColor
             errLbl.frame = NSRect(x: 14, y: 10, width: width - 86, height: 32)
             bg.addSubview(errLbl)
 
@@ -100,8 +92,8 @@ final class ToastPanelController {
 
         let closeBtn = NSButton(title: "×", target: self, action: #selector(dismiss))
         closeBtn.isBordered = false
-        closeBtn.font = NSFont.systemFont(ofSize: 13, weight: .bold)
-        closeBtn.contentTintColor = NSColor.white.withAlphaComponent(0.55)
+        closeBtn.font = .systemFont(ofSize: 13, weight: .semibold)
+        closeBtn.contentTintColor = .tertiaryLabelColor
         closeBtn.frame = NSRect(x: width - 22, y: height - 22, width: 16, height: 16)
         bg.addSubview(closeBtn)
 
@@ -114,7 +106,7 @@ final class ToastPanelController {
         }
         panel = p
 
-        dismissTimer = Timer.scheduledTimer(withTimeInterval: isSuccess ? 4.2 : 7.0, repeats: false) { [weak self] _ in
+        dismissTimer = Timer.scheduledTimer(withTimeInterval: isSuccess ? duration : 7.0, repeats: false) { [weak self] _ in
             self?.dismiss()
         }
     }
@@ -128,131 +120,71 @@ final class ToastPanelController {
             NSAnimationContext.runAnimationGroup({ ctx in
                 ctx.duration = 0.14
                 p.animator().alphaValue = 0
-            }, completionHandler: {
-                p.orderOut(nil)
-            })
+            }, completionHandler: { p.orderOut(nil) })
             panel = nil
         }
     }
 }
 
-// MARK: - Floating Shelf Pocket (carry files across Spaces)
+// MARK: - Menu Bar Drop Target View
 
-final class ShelfController {
-    private var panel: NSPanel?
-    private var listView: NSTextField?
-    private(set) var items: [URL] = []
+final class StatusItemDropView: NSView {
+    var onDropFiles: (([URL]) -> Void)?
+    var onClick: (() -> Void)?
 
-    func add(_ urls: [URL]) {
-        for u in urls where !items.contains(u) {
-            items.append(u)
-        }
-        show()
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        registerForDraggedTypes([.fileURL])
     }
 
-    func show() {
-        if panel == nil {
-            let screen = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1200, height: 800)
-            let p = NSPanel(
-                contentRect: NSRect(x: screen.maxX - 240, y: screen.minY + 36, width: 224, height: 96),
-                styleMask: [.borderless, .nonactivatingPanel],
-                backing: .buffered,
-                defer: false
-            )
-            p.isOpaque = false
-            p.backgroundColor = .clear
-            p.level = .floating
-            p.isMovableByWindowBackground = true
-            p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+    required init?(coder: NSCoder) { fatalError() }
 
-            let bg = NSVisualEffectView(frame: NSRect(x: 0, y: 0, width: 224, height: 96))
-            bg.material = .hudWindow
-            bg.blendingMode = .behindWindow
-            bg.state = .active
-            bg.appearance = NSAppearance(named: .darkAqua)
-            bg.wantsLayer = true
-            bg.layer?.cornerRadius = 14
-            bg.layer?.borderWidth = 1
-            bg.layer?.borderColor = PeelFamily.image.accentColor.withAlphaComponent(0.45).cgColor
-
-            let title = NSTextField(labelWithString: "PEEL SHELF")
-            title.font = NSFont.systemFont(ofSize: 10, weight: .bold)
-            title.textColor = PeelFamily.image.accentColor
-            title.frame = NSRect(x: 12, y: 70, width: 120, height: 14)
-
-            let openBtn = NSButton(title: "Reveal", target: self, action: #selector(revealAll))
-            openBtn.bezelStyle = .rounded
-            openBtn.controlSize = .mini
-            openBtn.frame = NSRect(x: 118, y: 66, width: 52, height: 20)
-
-            let clearBtn = NSButton(title: "Clear", target: self, action: #selector(clearAll))
-            clearBtn.bezelStyle = .rounded
-            clearBtn.controlSize = .mini
-            clearBtn.frame = NSRect(x: 172, y: 66, width: 42, height: 20)
-
-            let list = NSTextField(wrappingLabelWithString: "")
-            list.font = NSFont.systemFont(ofSize: 11)
-            list.textColor = .white
-            list.frame = NSRect(x: 12, y: 10, width: 200, height: 52)
-            self.listView = list
-
-            bg.addSubview(title)
-            bg.addSubview(openBtn)
-            bg.addSubview(clearBtn)
-            bg.addSubview(list)
-            p.contentView = bg
-            panel = p
-        }
-        listView?.stringValue = items.prefix(3).map(\.lastPathComponent).joined(separator: "\n") +
-            (items.count > 3 ? "\n+\(items.count - 3) more" : "")
-        panel?.orderFrontRegardless()
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        return .copy
     }
 
-    @objc private func revealAll() {
-        NSWorkspace.shared.activateFileViewerSelecting(items)
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        guard let urls = sender.draggingPasteboard.readObjects(
+            forClasses: [NSURL.self],
+            options: [.urlReadingFileURLsOnly: true]
+        ) as? [URL], !urls.isEmpty else { return false }
+        onDropFiles?(urls)
+        return true
     }
 
-    @objc private func clearAll() {
-        items.removeAll()
-        panel?.orderOut(nil)
-    }
-
-    func hide() {
-        panel?.orderOut(nil)
+    override func mouseDown(with event: NSEvent) {
+        onClick?()
     }
 }
 
-// MARK: - AppDelegate (3 Context Wheels + Control Center + Shut Down)
+// MARK: - AppDelegate (Silent Background Daemon + 4 Native Triggers)
+
+private var gHotKeyRef: EventHotKeyRef?
+private var gHotKeyHandler: (() -> Void)?
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let ipc = PeelIPCClient()
     private let toast = ToastPanelController()
-    private let shelf = ShelfController()
+    private let settings = PeelSettings.shared
 
     private var statusItem: NSStatusItem!
     private var wheelPanel: NSPanel!
     private var wheelView: PeelWheelView!
     private var popover: NSPopover?
+    private var settingsWC: SettingsWindowController?
 
-    // Gesture & settings state
     private var currentURLs: [URL] = []
     private var currentSourceFormats: [String] = []
     private var currentMode: WheelMode = .convert
     private var currentPreset: PeelPreset = .balanced
-    private var themeMode: PeelThemeMode = .obsidianDark
-    private var soundEnabled = true
-    private var shiftConvertEnabled = true
-    private var cmdToolsEnabled = true
-    private var ctrlActionsEnabled = true
-
-    private var dragMonitor: Any?
-    private var keyMonitor: Any?
-    private var mouseUpMonitor: Any?
     private var recentReceipts: [PeelReceiptItem] = []
     private var doctorChecks: [DoctorCheckItem] = []
     private var lastAnchor: NSPoint = .zero
     private var activeJobID: UInt64?
+    private var dragMonitor: Any?
+    private var keyMonitor: Any?
+    private var mouseUpMonitor: Any?
     private var dragArmedTimer: Timer?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -261,16 +193,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NSApp.applicationIconImage = icon
         }
 
-        wireIPC()
-        ipc.start()
-        ipc.doctor()
+        // Register macOS NSServices provider for Finder Right-Click -> Quick Actions / Services
+        NSApp.servicesProvider = self
+        NSUpdateDynamicServices()
 
+        currentPreset = PeelPreset(rawValue: settings.defaultPreset) ?? .balanced
+        settings.onChanged = { [weak self] in
+            self?.applySettings()
+        }
+
+        wireIPC()
         buildWheelPanel()
         buildStatusItem()
         installMonitors()
+        registerGlobalHotkey()
 
-        // First-launch subtle welcome summon so user sees Peel immediately!
-        summonWheel(mode: .convert, near: NSEvent.mouseLocation)
+        // Silent launch: ZERO popup windows, ZERO file pickers!
+        // Peel sits quietly in the menu bar (~0.0% CPU) until summoned.
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 0.5) {
+            self.ipc.doctor()
+        }
+    }
+
+    private func resolveThemeMode() -> PeelThemeMode {
+        switch settings.appearance {
+        case "dark": return .obsidianDark
+        case "light": return .lightFrosted
+        default: return .matchSystem
+        }
+    }
+
+    private func applySettings() {
+        wheelView?.themeMode = resolveThemeMode()
+        currentPreset = PeelPreset(rawValue: settings.defaultPreset) ?? .balanced
+        wheelView?.preset = currentPreset
     }
 
     private func wireIPC() {
@@ -278,7 +234,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let self else { return }
             self.currentSourceFormats = srcFormats
             if self.currentMode == .convert {
-                self.wheelView.primaryItems = PeelTheme.buildConvertItems(formats: formats)
+                let pinned = self.pinnedForSource(srcFormats.first ?? "")
+                self.wheelView.primaryItems = PeelTheme.buildConvertItems(formats: formats, pinned: pinned)
             } else if self.currentMode == .tools {
                 self.wheelView.primaryItems = PeelTheme.buildToolsItems(urls: self.currentURLs, sourceFormats: srcFormats)
             }
@@ -304,23 +261,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let self, self.activeJobID == id else { return }
             self.activeJobID = nil
             self.recentReceipts.insert(contentsOf: items, at: 0)
-            if self.recentReceipts.count > 12 {
-                self.recentReceipts = Array(self.recentReceipts.prefix(12))
-            }
+            if self.recentReceipts.count > 10 { self.recentReceipts = Array(self.recentReceipts.prefix(10)) }
 
             let first = items.first
             let name = first.map { URL(fileURLWithPath: $0.receipt.output).lastPathComponent } ?? "Saved"
             let savings = first.map { PeelTheme.relativeSavings($0.savings_pct) } ?? "verified"
             self.wheelView.visualState = .success(label: "DONE", detail: savings)
-            PeelTheme.playSound("Pop", enabled: self.soundEnabled)
+            PeelTheme.playSound("Pop", enabled: self.settings.soundEnabled)
 
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.55) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
                 self.dismissWheel()
                 self.toast.show(
                     title: name,
                     subtitle: "\(items.count) verified • \(savings)",
                     isSuccess: true,
                     outputPath: first?.receipt.output,
+                    duration: self.settings.toastDurationSecs,
                     anchor: self.lastAnchor
                 )
             }
@@ -330,9 +286,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let self else { return }
             self.activeJobID = nil
             self.wheelView.visualState = .failed(message: detail)
-            PeelTheme.playSound("Basso", enabled: self.soundEnabled)
+            PeelTheme.playSound("Basso", enabled: self.settings.soundEnabled)
 
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.65) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
                 self.dismissWheel()
                 self.toast.show(
                     title: "Rejected (\(stage))",
@@ -346,13 +302,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         ipc.onDoctor = { [weak self] checks in
-            self?.doctorChecks = checks
+            guard let self else { return }
+            self.doctorChecks = checks
+            self.settingsWC?.updateDoctor(checks)
+        }
+    }
+
+    private func pinnedForSource(_ ext: String) -> [String] {
+        switch PeelTheme.family(for: ext) {
+        case .image:    return settings.pinnedImages
+        case .video:    return settings.pinnedVideos
+        case .audio:    return settings.pinnedAudios
+        case .document: return settings.pinnedDocuments
+        default:        return []
         }
     }
 
     private func buildWheelPanel() {
         let w: CGFloat = 500
-        let h: CGFloat = 556
+        let h: CGFloat = 524
         wheelPanel = NSPanel(
             contentRect: NSRect(x: 0, y: 0, width: w, height: h),
             styleMask: [.borderless, .nonactivatingPanel],
@@ -366,11 +334,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         wheelPanel.isMovableByWindowBackground = true
         wheelPanel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
 
-        let container = NSView(frame: NSRect(x: 0, y: 0, width: w, height: h))
-        container.wantsLayer = true
-        container.layer?.backgroundColor = NSColor.clear.cgColor
-
-        wheelView = PeelWheelView(frame: NSRect(x: 0, y: 36, width: w, height: 520))
+        wheelView = PeelWheelView(frame: NSRect(x: 0, y: 0, width: w, height: h))
+        wheelView.themeMode = resolveThemeMode()
         wheelView.onHaptic = { pattern in
             NSHapticFeedbackManager.defaultPerformer.perform(pattern, performanceTime: .now)
         }
@@ -384,188 +349,216 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         wheelView.onClickExecute = { [weak self] item in
             self?.execute(item: item)
         }
-        wheelView.onPickFilesRequested = { [weak self] in
-            self?.pickFilesAction()
-        }
         wheelView.onCancelRequested = { [weak self] in
             self?.cancelOrDismiss()
         }
 
-        // Compact floating glass footer pill: Pick · Hide · Shut Down
-        let pillW: CGFloat = 256
-        let pillH: CGFloat = 30
-        let pill = NSVisualEffectView(frame: NSRect(x: (w - pillW) / 2, y: 6, width: pillW, height: pillH))
-        pill.material = .hudWindow
-        pill.blendingMode = .behindWindow
-        pill.state = .active
-        pill.appearance = NSAppearance(named: .darkAqua)
-        pill.wantsLayer = true
-        pill.layer?.cornerRadius = pillH / 2
-        pill.layer?.borderWidth = 1
-        pill.layer?.borderColor = NSColor.white.withAlphaComponent(0.18).cgColor
-
-        let pickBtn = NSButton(title: "Choose File…", target: self, action: #selector(pickFilesAction))
-        pickBtn.isBordered = false
-        pickBtn.font = NSFont.systemFont(ofSize: 11, weight: .semibold)
-        pickBtn.contentTintColor = .white
-        pickBtn.frame = NSRect(x: 10, y: 4, width: 92, height: 22)
-
-        let hideBtn = NSButton(title: "Hide", target: self, action: #selector(hideWheelAction))
-        hideBtn.isBordered = false
-        hideBtn.font = NSFont.systemFont(ofSize: 11, weight: .medium)
-        hideBtn.contentTintColor = NSColor.white.withAlphaComponent(0.75)
-        hideBtn.frame = NSRect(x: 106, y: 4, width: 48, height: 22)
-
-        let shutBtn = NSButton(title: "⏻ Shut Down", target: self, action: #selector(shutDownAndQuit))
-        shutBtn.isBordered = false
-        shutBtn.font = NSFont.systemFont(ofSize: 11, weight: .semibold)
-        shutBtn.contentTintColor = PeelTheme.errorColor
-        shutBtn.frame = NSRect(x: 158, y: 4, width: 88, height: 22)
-
-        pill.addSubview(pickBtn)
-        pill.addSubview(hideBtn)
-        pill.addSubview(shutBtn)
-
-        container.addSubview(wheelView)
-        container.addSubview(pill)
-        wheelPanel.contentView = container
-    }
-
-    @objc private func hideWheelAction() {
-        dismissWheel()
+        wheelPanel.contentView = wheelView
     }
 
     private func buildStatusItem() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         if let button = statusItem.button {
             button.image = PeelTheme.menuBarTemplateImage()
-            button.toolTip = "Peel — Local File Converter"
-            button.action = #selector(toggleControlCenter(_:))
-            button.target = self
+            button.toolTip = "Peel — Right-click in Finder, press ⌃⌥Space, or drag files here"
+
+            // Allow dropping files directly onto the menu bar icon!
+            let dropOverlay = StatusItemDropView(frame: button.bounds)
+            dropOverlay.autoresizingMask = [.width, .height]
+            dropOverlay.onDropFiles = { [weak self] urls in
+                guard let self else { return }
+                let mouse = NSEvent.mouseLocation
+                self.summonWheel(mode: .convert, near: NSPoint(x: mouse.x, y: mouse.y - 260))
+                self.probeFiles(urls)
+            }
+            dropOverlay.onClick = { [weak self] in
+                self?.toggleControlCenter()
+            }
+            button.addSubview(dropOverlay)
         }
     }
 
-    @objc private func toggleControlCenter(_ sender: NSStatusBarButton) {
+    // MARK: - Native Menu Bar Control Center Popover
+
+    private func toggleControlCenter() {
+        guard let button = statusItem.button else { return }
         if let pop = popover, pop.isShown {
-            pop.performClose(sender)
+            pop.performClose(button)
             return
         }
         ipc.doctor()
         let pop = NSPopover()
         pop.behavior = .transient
-        pop.contentSize = NSSize(width: 310, height: 390)
+        pop.contentSize = NSSize(width: 296, height: 300)
         pop.contentViewController = buildControlCenterVC()
-        pop.show(relativeTo: sender.bounds, of: sender, preferredEdge: .minY)
+        pop.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         popover = pop
     }
 
     private func buildControlCenterVC() -> NSViewController {
         let vc = NSViewController()
-        let root = NSView(frame: NSRect(x: 0, y: 0, width: 310, height: 390))
+        let root = NSView(frame: NSRect(x: 0, y: 0, width: 296, height: 300))
 
         // Header
-        let header = NSTextField(labelWithString: "Peel")
-        header.font = NSFont.systemFont(ofSize: 16, weight: .bold)
-        header.frame = NSRect(x: 16, y: 350, width: 120, height: 22)
-        root.addSubview(header)
+        let title = NSTextField(labelWithString: "Peel")
+        title.font = .systemFont(ofSize: 15, weight: .bold)
+        title.frame = NSRect(x: 16, y: 262, width: 100, height: 22)
+        root.addSubview(title)
 
-        let openBtn = NSButton(title: "Open Wheel", target: self, action: #selector(openWheelFromMenu))
-        openBtn.bezelStyle = .rounded
-        openBtn.controlSize = .small
-        openBtn.frame = NSRect(x: 132, y: 348, width: 88, height: 24)
-        root.addSubview(openBtn)
+        let statusDot = NSTextField(labelWithString: "● Ready")
+        statusDot.font = .systemFont(ofSize: 10.5, weight: .medium)
+        statusDot.textColor = PeelTheme.successColor
+        statusDot.frame = NSRect(x: 60, y: 264, width: 80, height: 16)
+        root.addSubview(statusDot)
 
-        let pickBtn = NSButton(title: "Pick…", target: self, action: #selector(pickFilesAction))
-        pickBtn.bezelStyle = .rounded
-        pickBtn.controlSize = .small
-        pickBtn.frame = NSRect(x: 226, y: 348, width: 68, height: 24)
-        root.addSubview(pickBtn)
+        let gearBtn = NSButton(image: NSImage(systemSymbolName: "gearshape", accessibilityDescription: "Settings")!, target: self, action: #selector(openSettings))
+        gearBtn.isBordered = false
+        gearBtn.frame = NSRect(x: 256, y: 260, width: 26, height: 24)
+        root.addSubview(gearBtn)
 
-        // Accessibility card
-        let trusted = AXIsProcessTrusted()
-        let axCard = NSView(frame: NSRect(x: 14, y: 298, width: 282, height: 40))
-        axCard.wantsLayer = true
-        axCard.layer?.cornerRadius = 8
-        axCard.layer?.backgroundColor = (trusted ? PeelTheme.successColor : PeelFamily.image.accentColor).withAlphaComponent(0.14).cgColor
-        let axLbl = NSTextField(labelWithString: trusted ? "Drag-Wheel Gestures Active" : "Grant Accessibility for Global Drag")
-        axLbl.font = NSFont.systemFont(ofSize: 11, weight: .semibold)
-        axLbl.frame = NSRect(x: 10, y: 12, width: 196, height: 16)
-        axCard.addSubview(axLbl)
-        if !trusted {
-            let grantBtn = NSButton(title: "Open", target: self, action: #selector(openAccessibilitySettings))
-            grantBtn.bezelStyle = .rounded
-            grantBtn.controlSize = .mini
-            grantBtn.frame = NSRect(x: 218, y: 10, width: 54, height: 20)
-            axCard.addSubview(grantBtn)
-        }
-        root.addSubview(axCard)
+        // Explicit Quick Actions (never triggered automatically!)
+        let convertBtn = NSButton(title: "Convert Files…", target: self, action: #selector(pickFilesAction))
+        convertBtn.bezelStyle = .rounded
+        convertBtn.image = NSImage(systemSymbolName: "doc.badge.plus", accessibilityDescription: nil)
+        convertBtn.imagePosition = .imageLeading
+        convertBtn.frame = NSRect(x: 14, y: 222, width: 132, height: 28)
+        root.addSubview(convertBtn)
 
-        // Doctor pills
-        let docTitle = NSTextField(labelWithString: "ENGINES")
-        docTitle.font = NSFont.systemFont(ofSize: 9.5, weight: .bold)
-        docTitle.textColor = .secondaryLabelColor
-        docTitle.frame = NSRect(x: 16, y: 274, width: 120, height: 14)
-        root.addSubview(docTitle)
+        let wheelBtn = NSButton(title: "Show Drop Wheel", target: self, action: #selector(openWheelFromMenu))
+        wheelBtn.bezelStyle = .rounded
+        wheelBtn.frame = NSRect(x: 152, y: 222, width: 130, height: 28)
+        root.addSubview(wheelBtn)
 
-        let summaryText = doctorChecks.isEmpty
-            ? "Checking local tools…"
-            : doctorChecks.map { "\($0.ok ? "●" : "○") \($0.name.replacingOccurrences(of: "/usr/bin/", with: ""))" }.joined(separator: "   ")
-        let docSummary = NSTextField(wrappingLabelWithString: summaryText)
-        docSummary.font = NSFont.monospacedSystemFont(ofSize: 10, weight: .medium)
-        docSummary.textColor = doctorChecks.allSatisfy(\.ok) ? PeelTheme.successColor : .labelColor
-        docSummary.frame = NSRect(x: 16, y: 242, width: 278, height: 30)
-        root.addSubview(docSummary)
+        // Trigger guide strip
+        let hint = NSTextField(wrappingLabelWithString: "Right-click any file in Finder → Quick Actions\nPress ⌃⌥Space on Finder selection\nHold Shift / Cmd / Ctrl while dragging")
+        hint.font = .systemFont(ofSize: 10.5)
+        hint.textColor = .secondaryLabelColor
+        hint.frame = NSRect(x: 16, y: 162, width: 264, height: 48)
+        root.addSubview(hint)
 
-        // Toggles
-        let t1 = makeCheckbox("Shift + Drag  →  Convert Wheel", checked: shiftConvertEnabled, y: 206, action: #selector(toggleShift))
-        let t2 = makeCheckbox("Cmd + Drag    →  Tools Wheel", checked: cmdToolsEnabled, y: 184, action: #selector(toggleCmd))
-        let t3 = makeCheckbox("Ctrl + Drag   →  Actions Wheel", checked: ctrlActionsEnabled, y: 162, action: #selector(toggleCtrl))
-        let t4 = makeCheckbox("Subtle sound feedback", checked: soundEnabled, y: 136, action: #selector(toggleSound))
-        let t5 = makeCheckbox("Dark Obsidian Glass (off = Match System)", checked: themeMode == .obsidianDark, y: 114, action: #selector(toggleTheme))
-        [t1, t2, t3, t4, t5].forEach { root.addSubview($0) }
+        let sep1 = NSBox(frame: NSRect(x: 14, y: 152, width: 268, height: 1))
+        sep1.boxType = .separator
+        root.addSubview(sep1)
 
-        // Recent Receipts
+        // Recent verified conversions
         let recTitle = NSTextField(labelWithString: "RECENT VERIFIED")
-        recTitle.font = NSFont.systemFont(ofSize: 9.5, weight: .bold)
-        recTitle.textColor = .secondaryLabelColor
-        recTitle.frame = NSRect(x: 16, y: 90, width: 150, height: 14)
+        recTitle.font = .systemFont(ofSize: 9.5, weight: .bold)
+        recTitle.textColor = .tertiaryLabelColor
+        recTitle.frame = NSRect(x: 16, y: 130, width: 160, height: 14)
         root.addSubview(recTitle)
 
-        let recText = recentReceipts.isEmpty
+        let recBody = recentReceipts.isEmpty
             ? "No conversions yet this session."
-            : recentReceipts.prefix(2).map { "✓ \(URL(fileURLWithPath: $0.receipt.output).lastPathComponent)  (\(PeelTheme.relativeSavings($0.savings_pct)))" }.joined(separator: "\n")
-        let recLbl = NSTextField(wrappingLabelWithString: recText)
-        recLbl.font = NSFont.systemFont(ofSize: 10.5)
+            : recentReceipts.prefix(3).map {
+                "✓ \(URL(fileURLWithPath: $0.receipt.output).lastPathComponent)  (\(PeelTheme.relativeSavings($0.savings_pct)))"
+            }.joined(separator: "\n")
+        let recLbl = NSTextField(wrappingLabelWithString: recBody)
+        recLbl.font = .systemFont(ofSize: 11)
         recLbl.textColor = .secondaryLabelColor
-        recLbl.frame = NSRect(x: 16, y: 54, width: 278, height: 34)
+        recLbl.frame = NSRect(x: 16, y: 74, width: 264, height: 50)
         root.addSubview(recLbl)
 
-        // Divider + Prominent Shut Down Button
-        let sep = NSBox(frame: NSRect(x: 14, y: 46, width: 282, height: 1))
-        sep.boxType = .separator
-        root.addSubview(sep)
+        let sep2 = NSBox(frame: NSRect(x: 14, y: 52, width: 268, height: 1))
+        sep2.boxType = .separator
+        root.addSubview(sep2)
 
-        let shutBtn = NSButton(title: "Shut Down Peel", target: self, action: #selector(shutDownAndQuit))
+        // Footer: Settings + Shut Down
+        let prefBtn = NSButton(title: "Settings…", target: self, action: #selector(openSettings))
+        prefBtn.bezelStyle = .rounded
+        prefBtn.controlSize = .small
+        prefBtn.frame = NSRect(x: 14, y: 14, width: 94, height: 26)
+        root.addSubview(prefBtn)
+
+        let shutBtn = NSButton(title: "Shut Down", target: self, action: #selector(shutDownAndQuit))
         shutBtn.bezelStyle = .rounded
+        shutBtn.controlSize = .small
         shutBtn.contentTintColor = .systemRed
         shutBtn.image = NSImage(systemSymbolName: "power", accessibilityDescription: nil)
         shutBtn.imagePosition = .imageLeading
-        shutBtn.frame = NSRect(x: 14, y: 10, width: 282, height: 28)
+        shutBtn.frame = NSRect(x: 178, y: 14, width: 104, height: 26)
         root.addSubview(shutBtn)
 
         vc.view = root
         return vc
     }
 
-    private func makeCheckbox(_ title: String, checked: Bool, y: CGFloat, action: Selector) -> NSButton {
-        let btn = NSButton(checkboxWithTitle: title, target: self, action: action)
-        btn.state = checked ? .on : .off
-        btn.font = NSFont.systemFont(ofSize: 11.5)
-        btn.frame = NSRect(x: 16, y: y, width: 278, height: 18)
-        return btn
+    // MARK: - Trigger 1: Finder Right-Click (`NSServices`)
+
+    @objc func peelConvertService(_ pasteboard: NSPasteboard, userData: String?, error: AutoreleasingUnsafeMutablePointer<NSString?>) {
+        guard let urls = pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL], !urls.isEmpty else { return }
+        summonWheel(mode: .convert, near: NSEvent.mouseLocation)
+        probeFiles(urls)
     }
 
-    // MARK: - Global Gesture Monitors
+    @objc func peelCompressService(_ pasteboard: NSPasteboard, userData: String?, error: AutoreleasingUnsafeMutablePointer<NSString?>) {
+        guard let urls = pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL], !urls.isEmpty else { return }
+        currentURLs = urls
+        lastAnchor = NSEvent.mouseLocation
+        activeJobID = ipc.compress(paths: urls.map(\.path), preset: .compact)
+    }
+
+    @objc func peelStripMetadataService(_ pasteboard: NSPasteboard, userData: String?, error: AutoreleasingUnsafeMutablePointer<NSString?>) {
+        guard let urls = pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL], !urls.isEmpty else { return }
+        currentURLs = urls
+        lastAnchor = NSEvent.mouseLocation
+        activeJobID = ipc.stripMetadata(paths: urls.map(\.path))
+    }
+
+    @objc func peelArchiveZipService(_ pasteboard: NSPasteboard, userData: String?, error: AutoreleasingUnsafeMutablePointer<NSString?>) {
+        guard let urls = pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL], !urls.isEmpty else { return }
+        currentURLs = urls
+        lastAnchor = NSEvent.mouseLocation
+        activeJobID = ipc.archiveCreate(paths: urls.map(\.path), to: "zip")
+    }
+
+    // MARK: - Trigger 2: Carbon Global Hotkey (`⌃⌥Space` on Finder Selection)
+
+    private func registerGlobalHotkey() {
+        gHotKeyHandler = { [weak self] in
+            Task { @MainActor in
+                self?.invokeOnFinderSelection()
+            }
+        }
+        var eventType = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+        InstallEventHandler(GetApplicationEventTarget(), { _, _, _ in
+            gHotKeyHandler?()
+            return noErr
+        }, 1, &eventType, nil, nil)
+
+        let hotKeyID = EventHotKeyID(signature: OSType(0x5045454C), id: 1) // 'PEEL'
+        RegisterEventHotKey(UInt32(kVK_Space), UInt32(controlKey | optionKey), hotKeyID, GetApplicationEventTarget(), 0, &gHotKeyRef)
+    }
+
+    private func invokeOnFinderSelection() {
+        guard settings.globalHotkeyEnabled else { return }
+        let script = """
+        tell application "Finder"
+            set sel to selection
+            set out to {}
+            repeat with f in sel
+                set end of out to POSIX path of (f as alias)
+            end repeat
+            return out
+        end tell
+        """
+        var err: NSDictionary?
+        let appleScript = NSAppleScript(source: script)
+        let result = appleScript?.executeAndReturnError(&err)
+        var urls: [URL] = []
+        if let list = result, list.descriptorType == typeAEList, list.numberOfItems > 0 {
+            for i in 1...list.numberOfItems {
+                if let p = list.atIndex(i)?.stringValue {
+                    urls.append(URL(fileURLWithPath: p))
+                }
+            }
+        }
+        summonWheel(mode: .convert, near: NSEvent.mouseLocation)
+        if !urls.isEmpty {
+            probeFiles(urls)
+        }
+    }
+
+    // MARK: - Trigger 3: Global Modifier + Drag Monitors
 
     private func installMonitors() {
         dragMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDragged]) { [weak self] event in
@@ -575,21 +568,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             else if flags.contains(.command) { desired = .tools }
             else if flags.contains(.control) { desired = .actions }
             else { desired = nil }
-
             guard let mode = desired else { return }
+
             let pb = NSPasteboard(name: .drag)
             guard (pb.types ?? []).contains(.fileURL) else { return }
 
             Task { @MainActor in
                 guard let self else { return }
-                if mode == .convert && !self.shiftConvertEnabled { return }
-                if mode == .tools && !self.cmdToolsEnabled { return }
-                if mode == .actions && !self.ctrlActionsEnabled { return }
+                if mode == .convert && !self.settings.shiftConvertEnabled { return }
+                if mode == .tools && !self.settings.cmdToolsEnabled { return }
+                if mode == .actions && !self.settings.ctrlActionsEnabled { return }
                 guard !self.wheelPanel.isVisible else { return }
 
-                // 90ms drag hysteresis prevents accidental popups
                 if self.dragArmedTimer == nil {
-                    self.dragArmedTimer = Timer.scheduledTimer(withTimeInterval: 0.09, repeats: false) { _ in
+                    let dwell = max(0.04, self.settings.dragDwellMs / 1000.0)
+                    self.dragArmedTimer = Timer.scheduledTimer(withTimeInterval: dwell, repeats: false) { _ in
                         Task { @MainActor in
                             self.dragArmedTimer = nil
                             let mouse = NSEvent.mouseLocation
@@ -616,7 +609,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 guard let self, self.wheelPanel.isVisible else { return }
                 if event.keyCode == 53 { // Esc
                     self.cancelOrDismiss()
-                } else if event.keyCode == 58 || event.modifierFlags.contains(.option) {
+                } else if event.keyCode == 58 { // Option tap cycles preset
                     self.currentPreset = self.currentPreset.next()
                     self.wheelView.preset = self.currentPreset
                 }
@@ -627,7 +620,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func summonWheel(mode: WheelMode, near mouse: NSPoint) {
         currentMode = mode
         wheelView.mode = mode
-        wheelView.themeMode = themeMode
+        wheelView.themeMode = resolveThemeMode()
         wheelView.preset = currentPreset
 
         if mode == .actions {
@@ -637,14 +630,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             wheelView.visualState = .ready
         } else if mode == .convert && currentURLs.isEmpty {
             wheelView.primaryItems = []
-            wheelView.sourceLabel = "DROP"
-            wheelView.sourceSublabel = "Shift / Cmd / Ctrl"
+            wheelView.sourceLabel = "DROP FILE"
+            wheelView.sourceSublabel = "or right-click"
             wheelView.visualState = .idle
         }
 
-        // Clamp cleanly inside screen.visibleFrame so wheel never clips on edges/multi-monitor!
         let w: CGFloat = 500
-        let h: CGFloat = 556
+        let h: CGFloat = 524
         let screen = NSScreen.screens.first { $0.frame.contains(mouse) } ?? NSScreen.main
         var cx = mouse.x
         var cy = mouse.y
@@ -685,6 +677,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func loadThumbnail(for url: URL) {
+        // Show instant Finder icon immediately, then upgrade to crisp QuickLook thumbnail!
+        wheelView.thumbnail = NSWorkspace.shared.icon(forFile: url.path)
         let req = QLThumbnailGenerator.Request(
             fileAt: url,
             size: CGSize(width: 120, height: 120),
@@ -693,72 +687,62 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         QLThumbnailGenerator.shared.generateRepresentations(for: req) { [weak self] rep, _, _ in
             guard let img = rep?.nsImage else { return }
-            DispatchQueue.main.async {
-                self?.wheelView.thumbnail = img
-            }
+            DispatchQueue.main.async { self?.wheelView.thumbnail = img }
         }
     }
 
     private func execute(item: WheelItem) {
         let paths = currentURLs.map(\.path)
         guard !paths.isEmpty else { return }
-        PeelTheme.playSound("Tink", enabled: soundEnabled)
+        PeelTheme.playSound("Tink", enabled: settings.soundEnabled)
 
         switch item.actionKind {
-        case .group:
-            break
-
+        case .group: break
         case .convert(let fmt):
             wheelView.visualState = .converting(pct: 2, speed: nil)
             activeJobID = ipc.convert(paths: paths, to: fmt, preset: currentPreset)
-
         case .compress:
             wheelView.visualState = .converting(pct: 2, speed: nil)
             activeJobID = ipc.compress(paths: paths, preset: .compact)
-
         case .stripMetadata:
             wheelView.visualState = .verifying
             activeJobID = ipc.stripMetadata(paths: paths)
-
         case .makeArchive(let fmt):
             wheelView.visualState = .verifying
             activeJobID = ipc.archiveCreate(paths: paths, to: fmt)
-
         case .mergePDF:
-            wheelView.visualState = .verifying
             let urls = currentURLs
             let outURL = urls[0].deletingLastPathComponent().appendingPathComponent("Merged.pdf")
+            wheelView.visualState = .verifying
             DispatchQueue.global(qos: .userInitiated).async {
                 let res = PeelIPCClient.runNativeHelper(args: ["merge-pdfs", "--inputs"] + urls.map(\.path) + ["--output", outURL.path])
                 DispatchQueue.main.async {
                     self.dismissWheel()
                     if res.code == 0 {
-                        self.toast.show(title: outURL.lastPathComponent, subtitle: "PDFs merged & verified", isSuccess: true, outputPath: outURL.path, anchor: self.lastAnchor)
+                        self.toast.show(title: outURL.lastPathComponent, subtitle: "PDFs merged & verified", isSuccess: true, outputPath: outURL.path, duration: self.settings.toastDurationSecs, anchor: self.lastAnchor)
                     } else {
                         self.toast.show(title: "PDF merge failed", subtitle: "Original PDFs untouched", isSuccess: false, outputPath: nil, errorDetail: res.stderr, anchor: self.lastAnchor)
                     }
                 }
             }
-
         case .splitPDF:
-            wheelView.visualState = .verifying
             let src = currentURLs[0]
             let outDir = src.deletingLastPathComponent().appendingPathComponent("\(src.deletingPathExtension().lastPathComponent)-pages")
+            wheelView.visualState = .verifying
             DispatchQueue.global(qos: .userInitiated).async {
                 let res = PeelIPCClient.runNativeHelper(args: ["split-pdf", "--input", src.path, "--output-dir", outDir.path])
                 DispatchQueue.main.async {
                     self.dismissWheel()
                     if res.code == 0 {
-                        self.toast.show(title: outDir.lastPathComponent, subtitle: "Split into verified pages", isSuccess: true, outputPath: outDir.path, anchor: self.lastAnchor)
+                        self.toast.show(title: outDir.lastPathComponent, subtitle: "Split into verified pages", isSuccess: true, outputPath: outDir.path, duration: self.settings.toastDurationSecs, anchor: self.lastAnchor)
                     } else {
                         self.toast.show(title: "PDF split failed", subtitle: "Original PDF untouched", isSuccess: false, outputPath: nil, errorDetail: res.stderr, anchor: self.lastAnchor)
                     }
                 }
             }
-
         case .readQR:
-            wheelView.visualState = .verifying
             let src = currentURLs[0]
+            wheelView.visualState = .verifying
             DispatchQueue.global(qos: .userInitiated).async {
                 let res = PeelIPCClient.runNativeHelper(args: ["read-qr", "--input", src.path])
                 DispatchQueue.main.async {
@@ -770,34 +754,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                        let first = codes.first {
                         NSPasteboard.general.clearContents()
                         NSPasteboard.general.setString(first, forType: .string)
-                        self.toast.show(title: "QR Copied", subtitle: first, isSuccess: true, outputPath: nil, anchor: self.lastAnchor)
+                        self.toast.show(title: "QR Copied", subtitle: first, isSuccess: true, outputPath: nil, duration: self.settings.toastDurationSecs, anchor: self.lastAnchor)
                     } else {
                         self.toast.show(title: "No QR Code Found", subtitle: "Nothing detected in image", isSuccess: false, outputPath: nil, anchor: self.lastAnchor)
                     }
                 }
             }
-
         case .airdrop:
             dismissWheel()
-            if let service = NSSharingService(named: .sendViaAirDrop) {
-                service.perform(withItems: currentURLs)
-            }
-
+            if let svc = NSSharingService(named: .sendViaAirDrop) { svc.perform(withItems: currentURLs) }
         case .shelf:
-            shelf.add(currentURLs)
             dismissWheel()
-
+            NSWorkspace.shared.activateFileViewerSelecting(currentURLs)
         case .copyPath:
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(paths.joined(separator: "\n"), forType: .string)
             dismissWheel()
-            toast.show(title: "Path Copied", subtitle: paths[0], isSuccess: true, outputPath: nil, anchor: lastAnchor)
-
+            toast.show(title: "Path Copied", subtitle: paths[0], isSuccess: true, outputPath: nil, duration: settings.toastDurationSecs, anchor: lastAnchor)
         case .openTerminal:
             let dir = currentURLs[0].deletingLastPathComponent()
             NSWorkspace.shared.open([dir], withApplicationAt: URL(fileURLWithPath: "/System/Applications/Utilities/Terminal.app"), configuration: NSWorkspace.OpenConfiguration())
             dismissWheel()
-
         case .quickLook:
             NSWorkspace.shared.open(currentURLs[0])
             dismissWheel()
@@ -823,26 +800,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    @objc private func openAccessibilitySettings() {
-        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
-            NSWorkspace.shared.open(url)
+    @objc private func openSettings() {
+        popover?.performClose(nil)
+        if settingsWC == nil {
+            settingsWC = SettingsWindowController(doctorChecks: doctorChecks) { [weak self] in
+                self?.shutDownAndQuit()
+            }
+        } else {
+            settingsWC?.updateDoctor(doctorChecks)
         }
-    }
-
-    @objc private func toggleShift(_ s: NSButton) { shiftConvertEnabled = (s.state == .on) }
-    @objc private func toggleCmd(_ s: NSButton) { cmdToolsEnabled = (s.state == .on) }
-    @objc private func toggleCtrl(_ s: NSButton) { ctrlActionsEnabled = (s.state == .on) }
-    @objc private func toggleSound(_ s: NSButton) { soundEnabled = (s.state == .on) }
-    @objc private func toggleTheme(_ s: NSButton) {
-        themeMode = (s.state == .on) ? .obsidianDark : .matchSystem
-        wheelView.themeMode = themeMode
+        settingsWC?.showWindow(nil)
+        settingsWC?.window?.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
     }
 
     @objc private func shutDownAndQuit() {
         popover?.performClose(nil)
         dismissWheel()
         toast.dismiss()
-        shelf.hide()
+        if let hk = gHotKeyRef { UnregisterEventHotKey(hk) }
         let client = self.ipc
         DispatchQueue.global(qos: .userInitiated).async {
             client.shutdownAndWait()
