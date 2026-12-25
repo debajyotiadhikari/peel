@@ -2,6 +2,13 @@
 
 All notable changes to Peel are documented here (Keep a Changelog format).
 
+## [2.0.1] - 2026-12-25
+### Changed
+- **New sculpted Liquid Glass macOS App Icon** (`scripts/generate_icon.swift`) matching Peel v2.0's rounded hollow-donut wheel with a lifted Solar Tangerine petal.
+- **Layman-friendly GitHub documentation & visual showcase:** added `hero-showcase.png`, `how-it-works.png`, `use-cases.png`, full plain-English feature list, and FAQ in `README.md`.
+- Updated `wheel-image.png` preview to show only currently shipped formats (`GIF`/`JPG` instead of unshipped `AVIF`).
+- Moved push CI (`preflight` + `cargo test --workspace` + pure-Rust smoke checks) to `ubuntu-latest` for instant green checks while GitHub's `macos-15` arm64 pool recovers.
+
 ## [2.0.0] - 2026-12-25
 ### Added
 - **Liquid Glass Hollow-Donut Wheel (`PeelDesignTokens.swift` + `PeelWheelView.swift`)** — rounded-corner annular petals with parallel `4.6pt` gutters, calm neutral frosted glass at rest, single Solar Tangerine (`#FF5E1A`) hover highlight, pure SF Pro Rounded typography on format petals, unique monochrome SF Symbols per tool/action, and a **clickable bottom mode dock** (`⇧ Convert` / `⌘ Tools` / `⌃ Actions`).

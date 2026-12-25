@@ -1042,7 +1042,7 @@ private func renderV2Previews(to outDir: String) {
     let specs: [(name: String, dark: Bool, mode: WheelMode, items: [WheelItem], label: String, sub: String, hoverID: String?, expanded: String?, state: WheelVisualState)] = [
         (
             "wheel-light-convert.png", false, .convert,
-            PeelTheme.buildConvertItems(formats: ["png", "webp", "avif", "heic", "tiff", "bmp", "pdf"], sourceFormats: ["heic"]),
+            PeelTheme.buildConvertItems(formats: ["png", "webp", "gif", "jpg", "tiff", "bmp", "pdf"], sourceFormats: ["heic"]),
             "sunset.heic", "4.2 MB", "fmt:webp", nil, .ready
         ),
         (
