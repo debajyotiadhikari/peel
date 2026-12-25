@@ -1,8 +1,13 @@
 <div align="center">
-  <img src="docs/assets/icon.png" width="124" height="124" alt="Peel App Icon" />
+  <img src="docs/assets/icon.png" width="132" height="132" alt="Peel App Icon" />
   <h1>Peel</h1>
-  <p><strong>A fast, private file converter &amp; shrinker for Mac — right where you work.</strong></p>
-  <p>Convert, shrink, mute, zip, merge PDFs, and clean private metadata in seconds.<br />No websites. No uploading. No subscriptions. 100% free &amp; offline.</p>
+  <p><strong>Convert, shrink &amp; tidy any file on Mac — right where you work.</strong></p>
+  <p>A fast, private file converter &amp; utility wheel that lives quietly in your menu bar.<br />No websites. No uploading. No subscriptions. 100% free &amp; offline.</p>
+
+  <p>
+    <a href="https://github.com/debajyotiadhikari/peel/releases/download/v2.4.0/Peel-2.4.0-arm64.dmg"><img src="https://img.shields.io/badge/Download-Peel%20v2.4.0%20(.dmg)-FF5E1A?style=for-the-badge&logo=apple&logoColor=white" alt="Download Peel v2.4.0" /></a>
+    <a href="https://debajyotiadhikari.github.io/peel/"><img src="https://img.shields.io/badge/Visit-Product%20Website-141413?style=for-the-badge" alt="Visit Peel Website" /></a>
+  </p>
 
   <p>
     <a href="https://github.com/debajyotiadhikari/peel/releases/latest"><img src="https://img.shields.io/github/v/release/debajyotiadhikari/peel?style=flat-square&color=FF5E1A&label=release" alt="Latest Release" /></a>
@@ -15,16 +20,20 @@
 </div>
 
 <p align="center">
-  <img src="docs/assets/hero-showcase.png" alt="Peel v2.0 — Liquid Glass Convert, Tools, and Actions Wheels" width="100%" />
+  <img src="docs/assets/peel-in-finder.jpg" alt="Peel radial wheel over a Finder file on Mac" width="100%" />
+</p>
+
+<p align="center">
+  <img src="docs/assets/hero-showcase.png" alt="Peel — Liquid Glass Convert, Tools, and Actions Wheels" width="100%" />
 </p>
 
 ---
 
-## What is Peel?
+## Why People Use Peel
 
-Normally, turning an iPhone `.heic` photo into a `.jpg`, shrinking a huge video for WhatsApp, or merging two PDFs means opening a shady website, uploading your private files, waiting, dodging pop-ups, and downloading the result.
+Turning an iPhone `.heic` photo into a `.jpg`, shrinking a huge video for WhatsApp, trimming a quick clip, or locking a PDF usually means opening a shady website, uploading your private files, dodging pop-ups, and waiting for a download.
 
-**Peel fixes that forever.** It lives quietly in your Mac's menu bar (`0%` idle CPU, zero clutter). Whenever you need to convert, shrink, or act on a file, a sleek **Liquid Glass wheel** pops open around your cursor — hover a petal, click or drop, and you're done in a second. **Your files never leave your Mac.**
+**Peel replaces all of that.** It sits quietly in your Mac's menu bar (`0%` idle CPU, zero clutter). Whenever you need to convert, shrink, or edit a file, a **Liquid Glass wheel** pops open right at your cursor — hover a petal, click or drop, and you're done in a second. **Your files never leave your Mac.**
 
 ---
 
@@ -34,9 +43,7 @@ Normally, turning an iPhone `.heic` photo into a `.jpg`, shrinking a huge video 
   <img src="docs/assets/how-it-works.png" alt="How Peel Works — 4 Simple Steps" width="100%" />
 </p>
 
-### 4 Ways to Open Peel (Pick What Feels Natural)
-
-| Way to Use Peel | How | Needs Permission? |
+| Way to Open Peel | How | Needs Permission? |
 |---|---|---|
 | **Right-Click in Finder** | Right-click any file → **Quick Actions / Services** → *Peel: Convert…*, *Compress Copy*, *Strip Metadata*, or *Pack ZIP* | None |
 | **Keyboard Shortcut (`⌃⌥Space`)** | Select file(s) in Finder and press **`⌃⌥Space`** (press again or **`Esc`** to hide) | Finder Automation |
@@ -45,13 +52,13 @@ Normally, turning an iPhone `.heic` photo into a `.jpg`, shrinking a huge video 
 
 ---
 
-## Real-World Things You Can Do
+## What You Can Do With Peel
 
 <p align="center">
   <img src="docs/assets/use-cases.png" alt="Real-World Peel Use Cases" width="100%" />
 </p>
 
-### Gallery — Every Wheel Mode in Action
+### Gallery — Every Mode in Action
 
 | Light Convert Wheel | Dark Tools Wheel |
 | :---: | :---: |
@@ -61,63 +68,57 @@ Normally, turning an iPhone `.heic` photo into a `.jpg`, shrinking a huge video 
 | :---: | :---: |
 | <img src="docs/assets/wheel-video-fan.png" width="390" alt="Video Dual-Ring Fan" /> | <img src="docs/assets/wheel-actions.png" width="390" alt="File Actions Wheel" /> |
 
-| Empty Drop Hub (Click to Browse!) | Compact Progress Pill |
+| Empty Drop Hub (Click to Browse) | Compact Progress Pill |
 | :---: | :---: |
 | <img src="docs/assets/wheel-empty-drop.png" width="390" alt="Empty Drop Hub" /> | <img src="docs/assets/wheel-progress.png" width="390" alt="Progress Pill" /> |
 
 ---
 
-## Complete Feature List (Plain English)
+## Everything Included in v2.4.0
 
-### 1. Convert Almost Anything — **41 Verified Formats & Codecs (300+ Pairs)**
-- **Photos & Images:** Convert between `JPG`, `PNG`, `HEIC`, `WebP`, `TIFF`, `BMP`, `GIF` — or turn images straight into a `PDF`. Rotation and colors are automatically preserved.
-- **Videos:** Convert between `MP4 (H.264)`, **`H.265 (HEVC)`** (much smaller!), **`AV1`** (smallest modern codec), **`ProRes 422`** (video editing), `WebM (VP9)`, `MOV`, `MKV`, `AVI`, `WMV`, `M4V`, `FLV`, `TS`, `3GP`, animated **`GIF`**, or extract any audio format.
-- **Audio & Music:** Convert between `MP3`, `M4A`, **`ALAC`** (Apple Lossless), `WAV`, `FLAC`, `OGG`, `Opus` (tiny voice files), `AIFF`, `AAC`, and `WMA`.
-- **Documents:** Convert between `DOCX`, `RTF`, `TXT`, `HTML`, and `ODT` using built-in macOS `textutil`.
-- **Subtitles:** Convert `SRT ↔ VTT` cleanly without breaking timestamps, or strip timestamps to **plain `TXT`**.
-- **Archives:** Convert between `ZIP ↔ TAR ↔ TAR.GZ`, pack multiple files/folders, or **safely extract** archives into a clean sibling folder.
+<p align="center">
+  <img src="docs/assets/peel-toolkit-cards.jpg" alt="Shrink Video, PDF Toolkit, and Audio and Image cards" width="100%" />
+</p>
 
-### 2. Smart Tools (`⌘ Tools` — Shown Automatically for Your File Type)
-- **Shrink Studio (Video, Photo, Audio & PDF):** Pick quick size presets (`200 KB`, `2 MB`, `10 MB`, `25 MB`, `50%`, `75%`) or enter an exact MB target or percentage. Includes a live preview, `H.265` / `AV1` / `WebM` / `H.264` codec picker, resolution cap, PDF rasterization warning, and **Never-Bigger Guard** (skips saving if the output isn't smaller).
-- **1-Click Background Removal (`NO BG`):** Offline foreground cutout to transparent PNG using Apple Vision (macOS 14+).
-- **Offline Text Grabber (`OCR TEXT`):** Extracts text from photos, screenshots, and scanned PDFs straight to your clipboard — zero cloud uploads.
-- **Mute Video (Instant & Lossless):** Removes the audio track from any video in a split second with zero re-encoding.
-- **Strip Metadata (`CLEAN`):** Wipes hidden GPS location, camera serial numbers, and timestamps while preserving image rotation and color profile.
-- **Scan QR Code (`SCAN QR`):** Reads QR codes inside any image offline and copies the result to your clipboard.
-- **PDF Merge & Split:** Combine multiple PDFs into one, or split a PDF into individual pages.
-- **Windows-Clean ZIP & Safe Extract:** Strips hidden macOS junk (`.DS_Store`, `__MACOSX`, `._*`) when packing, and safely extracts `ZIP`/`TAR`/`TAR.GZ` (protected against ZipSlip traversal, symlinks, and decompression bombs).
-- **Peel Clipboard:** Click **Peel Clipboard** in the menu bar to convert, shrink, OCR, or remove the background from a copied screenshot or image without saving a temp file first.
+### Convert Almost Anything — **41 Verified Formats & Codecs (300+ Pairs)**
+- **Photos & Images:** `JPG`, `PNG`, `HEIC`, `WebP`, `TIFF`, `BMP`, `GIF`, and `→ PDF`. Rotation and colors are preserved automatically.
+- **Videos:** `MP4 (H.264)`, **`H.265 (HEVC)`**, **`AV1`**, **`ProRes 422`**, `WebM (VP9)`, `MOV`, `MKV`, `AVI`, `WMV`, `M4V`, `FLV`, `TS`, `3GP`, animated **`GIF`**, or extract any audio format.
+- **Audio & Music:** `MP3`, `M4A`, **`ALAC`** (Apple Lossless), `WAV`, `FLAC`, `OGG`, `Opus`, `AIFF`, `AAC`, and `WMA`.
+- **Documents & Data:** `DOCX`, `RTF`, `TXT`, `HTML`, `ODT`, **`Markdown → HTML`**, and **`CSV ↔ TSV`**.
+- **Subtitles:** `SRT ↔ VTT` without breaking timestamps, or strip timestamps to plain **`TXT`**.
+- **Archives:** `ZIP ↔ TAR ↔ TAR.GZ`, pack multiple files/folders, or safely extract into a sibling folder.
 
-### 3. Quick File Actions (`⌃ Actions` — Works on Any File)
-- **AirDrop** — open macOS AirDrop right with your selected file(s).
-- **Float Shelf** — pin files into a sleek translucent edge shelf. Press **`Space`** to Quick Look any file, or drag items straight into Slack, Mail, Finder, or your browser.
-- **Copy Files** — put the actual files on your clipboard, ready to paste anywhere in Finder.
-- **Move…** — pick a destination folder and move files safely.
-- **Copy Path** — copy the full POSIX file path(s) to your clipboard.
-- **Open Terminal** — jump straight into the file's folder using your preferred terminal (`Terminal`, `iTerm`, `Ghostty`, `Warp`, or `Kitty`, chosen in Settings).
+### Smart Tools (`⌘ Tools` — Adapts to Your File Type)
+- **Shrink Studio (Video, Photo, Audio & PDF):** Quick chips (`200 KB`, `2 MB`, `10 MB`, `25 MB`, `50%`, `75%`) or custom MB/percentage target. Includes `H.265` / `AV1` / `WebM` / `H.264` codec picker, resolution cap, PDF rasterization warning, and a **Never-Bigger Guard**.
+- **Video Tools:** **Trim** clips cleanly (with frame-accurate fallback for short clips), change **Speed** (`0.25×–4×`) with pitch-preserving audio, **Mute** instantly without re-encoding, and export a crisp **Snapshot** PNG frame.
+- **Audio Tools:** **Normalize** volume to `-16 LUFS`, **Trim** audio clips, and render a shareable **Waveform MP4** video (`VISUAL`).
+- **PDF Toolkit:** **Merge**, **Split**, **Compress**, **Watermark** (`STAMP`), **Lock / Unlock** passwords (writes a clean unencrypted file), export pages to **2× PNG / JPG**, and run offline **OCR Text**.
+- **Image & Privacy:** **Remove Background** (`NO BG`, macOS 14+), offline **OCR Text**, **Scan QR Code**, and **Strip Metadata** (`CLEAN`) while preserving orientation and colors.
+- **Folders & Design:** **Scan Folder** (read-only space-savings estimate), **Optimize SVG**, **Inspect PSD** (read-only header info), **Clean Filenames**, **Windows-Clean ZIP** (skips `.DS_Store`, `__MACOSX`, `._*`), and **Safe Extract**.
+- **Peel Clipboard:** Convert, shrink, OCR, or remove the background from a copied screenshot or image without saving a temp file first.
 
-### 4. Thoughtful Native macOS Touches
-- **Works in Light & Dark Mode** — matches your Mac automatically (or pick your preferred theme in Settings `⌘,`).
-- **Customizable Favorite Formats** — pin the formats you use most to the main wheel ring; everything else sits neatly in expandable `VIDEO`, `AUDIO`, and `MORE` arcs.
-- **Safe Saving by Default** — keeps your original file untouched beside the converted copy (with an optional *Replace Original → Move to Trash* setting that stays 100% recoverable).
-- **Instant Dismiss** — press **`Esc`** (works without Accessibility permission!), click outside the wheel, click the `Esc` pill, or press `⌃⌥Space` again.
-- **Built-in Shut Down Button** — click **Shut Down** in the menu bar or Settings to cleanly cancel running tasks, remove temporary files, and quit completely.
+### Quick File Actions (`⌃ Actions` — Any File or Folder)
+- **AirDrop** — open macOS AirDrop straight with your selected files.
+- **Float Shelf** — pin files into a translucent edge shelf with **`Space`** Quick Look and drag-out into any app.
+- **Copy Files**, **Move…**, **Copy Path**, and **Open Terminal** (`Terminal`, `iTerm`, `Ghostty`, `Warp`, or `Kitty`).
+
+### Native macOS Polish
+- Automatic **Light & Dark Mode**, customizable favorite petals, safe copy-by-default saving (optional *Replace Original → Trash*), instant **`Esc`** dismiss, and a built-in **Shut Down** button in the menu bar and Settings.
 
 ---
 
 ## Install in 10 Seconds
 
-### Option 1: One-Line Terminal Installer (Recommended — Apple Silicon)
+### Option 1: Download the DMG (Recommended — Nothing Else to Install)
+- Download **[Peel-2.4.0-arm64.dmg](https://github.com/debajyotiadhikari/peel/releases/download/v2.4.0/Peel-2.4.0-arm64.dmg)** (33 MB) and drag Peel to Applications.
+- **`ffmpeg`, `ffprobe`, `cwebp`, and `exiftool` are all bundled inside.** No Homebrew, no Terminal setup needed on a brand-new Apple Silicon Mac.
+- Also available as **[Peel-2.4.0-arm64.zip](https://github.com/debajyotiadhikari/peel/releases/download/v2.4.0/Peel-2.4.0-arm64.zip)** (26 MB) or standalone CLI on **[GitHub Releases](https://github.com/debajyotiadhikari/peel/releases/latest)**.
+- *First launch note:* Peel is ad-hoc signed. If macOS warns on a browser download, open **System Settings → Privacy & Security → Open Anyway**, or use Option 2 below.
+
+### Option 2: One-Line Terminal Installer
 ```bash
 curl -fsSL https://raw.githubusercontent.com/debajyotiadhikari/peel/main/install.sh | bash
 ```
-Checks Homebrew tools (`ffmpeg`, `webp`, `exiftool`), downloads the latest release, **verifies its SHA-256 checksum**, installs `/Applications/Peel.app`, links `/opt/homebrew/bin/peel`, and launches silently into your menu bar.
-
-### Option 2: Download Self-Contained `.dmg` or `.zip` (100% Zero Setup!)
-- Grab **`Peel-2.4.0-arm64.dmg`** (drag Peel to Applications) — **`ffmpeg`, `ffprobe`, `cwebp`, and `exiftool` are ALL bundled inside!** No Homebrew, no Terminal, zero extra installs needed on a brand-new Apple Silicon Mac.
-- Also available as **`Peel-2.4.0-arm64.zip`** or standalone CLI on **[GitHub Releases](https://github.com/debajyotiadhikari/peel/releases/latest)**.
-- *First launch note:* Peel is currently ad-hoc signed (no paid Apple Developer ID yet). If macOS warns on a browser download, open **System Settings → Privacy & Security → Open Anyway**, or use Option 1 above.
-- *Third-party licenses:* See [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
 
 ### Option 3: Build from Source
 ```bash
@@ -135,15 +136,15 @@ curl -fsSL https://raw.githubusercontent.com/debajyotiadhikari/peel/main/install
 
 ---
 
-## Zero-Broken-Files Architecture
+## Safe-by-Design Pipeline
 
 <p align="center">
   <img src="docs/assets/workflow.jpg" alt="Peel 3-Stage Pipeline — Summon, Verify, Deliver" width="100%" />
 </p>
 
-1. **Magic-byte inspection** — Peel reads the real file header instead of trusting extensions (so a misnamed or corrupt file is caught before anything starts).
-2. **Atomic safe writes** — converts to a hidden `.peel-tmp-*` file first and never silently overwrites an existing file (`file (2).ext`).
-3. **Strict post-verification** — re-opens every output to verify container signatures, pixel dimensions, PDF page count, audio/video streams, duration, archive CRCs, and subtitle timestamps before committing.
+1. **Header inspection** — checks the real file header instead of trusting extensions.
+2. **Atomic safe writes** — converts to a hidden `.peel-tmp-*` file first and never silently overwrites (`file (2).ext`).
+3. **Post-conversion check** — verifies container signatures, pixel dimensions, PDF pages, streams, duration, archive CRCs, and subtitle timestamps before saving.
 
 ---
 
@@ -155,9 +156,9 @@ curl -fsSL https://raw.githubusercontent.com/debajyotiadhikari/peel/main/install
 | Family | Formats &amp; Codecs | Engine |
 |---|---|---|
 | **Images (7)** | `JPG`, `PNG`, `HEIC`, `WebP`, `TIFF`, `BMP`, `GIF` (+ `→ PDF`) | `peel-native` (CoreGraphics / ImageIO) + `cwebp` |
-| **Video (13)** | `MP4`, `H.265 (HEVC)`, `AV1`, `WebM (VP9)`, `ProRes 422`, `MOV`, `MKV`, `AVI`, `WMV`, `M4V`, `FLV`, `TS`, `3GP` (+ `→ GIF` &amp; audio) | FFmpeg + FFprobe (`-nostdin`, `killpg`, 2-pass target-%/MB shrink) |
+| **Video (13)** | `MP4`, `H.265 (HEVC)`, `AV1`, `WebM (VP9)`, `ProRes 422`, `MOV`, `MKV`, `AVI`, `WMV`, `M4V`, `FLV`, `TS`, `3GP` (+ `→ GIF` &amp; audio) | FFmpeg + FFprobe |
 | **Audio (10)** | `MP3`, `M4A`, `ALAC`, `WAV`, `FLAC`, `OGG`, `Opus`, `AIFF`, `AAC`, `WMA` | FFmpeg + FFprobe |
-| **Documents (6)** | `PDF` (image→PDF, compress, merge, split), `DOCX`, `RTF`, `TXT`, `HTML`, `ODT` | PDFKit + built-in macOS `textutil` |
+| **Documents (6)** | `PDF`, `DOCX`, `RTF`, `TXT`, `HTML`, `ODT` (+ `MD → HTML`, `CSV ↔ TSV`) | PDFKit + `textutil` + Pure Rust |
 | **Subtitles (2)** | `SRT`, `VTT` (`→ TXT` plain dialogue export) | Pure Rust |
 | **Archives (3)** | `ZIP`, `TAR`, `TAR.GZ` (streaming, ZIP64, safe extract) | Pure Rust |
 
@@ -165,26 +166,31 @@ curl -fsSL https://raw.githubusercontent.com/debajyotiadhikari/peel/main/install
 
 ---
 
-## Command-Line (CLI) Power Tools
-
-Everything in the app also works cleanly from Terminal:
+## CLI Power Tools
 
 ```bash
 peel convert photo.heic --to webp --preset balanced
 peel compress clip.mp4 --target-pct 50 --codec h265 --max-height 1080
-peel compress clip.mp4 --target-bytes 25000000 --codec av1
-peel mute clip.mp4
-peel strip-metadata photo.jpg
-peel archive ./folder --to targz
-peel extract archive.zip
-peel sub-txt captions.srt
+peel trim clip.mp4 --start 00:02 --end 00:12
+peel speed clip.mp4 --factor 2.0
+peel snapshot clip.mp4 --at 00:03
+peel normalize podcast.wav
+peel visualize track.mp3
+peel watermark-pdf deck.pdf --text "DRAFT"
+peel lock-pdf secret.pdf --password "pass"
+peel pdf-to-images slides.pdf --to png
+peel scan-folder ~/Downloads
+peel optimize-svg logo.svg
+peel inspect-psd poster.psd
+peel clean-names ~/Downloads
+peel md-html README.md
+peel table data.csv --to tsv
 peel doctor
-peel matrix
 ```
 
 ---
 
-## Frequently Asked Questions (FAQ)
+## FAQ
 
 <details>
 <summary><strong>Is Peel really free? Any limits or watermarks?</strong></summary>
@@ -192,27 +198,27 @@ Yes — 100% free, open source (MIT license), zero watermarks, zero accounts, ze
 </details>
 
 <details>
-<summary><strong>Do my photos, videos, or PDFs ever get uploaded anywhere?</strong></summary>
-Never. Every conversion runs locally on your Mac's own processor using Rust, Apple's built-in frameworks, and open-source tools (`ffmpeg`, `webp`, `exiftool`). Peel works identically with Wi-Fi turned completely off.
+<summary><strong>Do my files ever get uploaded anywhere?</strong></summary>
+Never. Every conversion runs locally on your Mac using Rust, Apple's built-in frameworks, and bundled open-source tools (`ffmpeg`, `webp`, `exiftool`). Peel works identically offline.
 </details>
 
 <details>
 <summary><strong>Will Peel delete or break my original files?</strong></summary>
-No. By default, Peel always saves a brand-new verified copy right beside your original. Even if you opt into <em>Replace Original</em> in Settings, Peel waits until the new file passes verification and moves the original to the Mac <strong>Trash</strong> so you can always recover it.
+No. By default, Peel saves a verified copy beside your original. If you opt into <em>Replace Original</em> in Settings, Peel waits until verification succeeds and moves the original to the Mac <strong>Trash</strong>.
 </details>
 
 <details>
-<summary><strong>How do I stop or quit Peel completely?</strong></summary>
-Click the Peel icon in the top-right menu bar and hit the red <strong>Shut Down</strong> button (also in Settings → About). It cancels any active job, sweeps temp files, and exits completely.
+<summary><strong>How do I quit Peel completely?</strong></summary>
+Click the Peel icon in the menu bar and click the red <strong>Shut Down</strong> button (also in Settings).
 </details>
 
 ---
 
 ## Built By
 
-Created by **Debajyoti Adhikari** — if Peel helped you or you'd like to share feedback, let's connect on **[LinkedIn](https://www.linkedin.com/in/debajyotiadhikari/)**.
+Created by **Debajyoti Adhikari** — connect on **[LinkedIn](https://www.linkedin.com/in/debajyotiadhikari/)**.
 
 ## Documentation &amp; License
 
 - [CHANGELOG.md](CHANGELOG.md) · [ARCHITECTURE.md](ARCHITECTURE.md) · [FORMAT_MATRIX.md](FORMAT_MATRIX.md) · [CONTRIBUTING.md](CONTRIBUTING.md) · [SECURITY.md](SECURITY.md) · [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)
-- Built from scratch (clean-room, zero proprietary code/assets). Peel is licensed under [MIT](LICENSE); bundled media engines carry their respective upstream licenses in [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
+- Licensed under [MIT](LICENSE). Bundled media engines carry their respective upstream licenses in [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).

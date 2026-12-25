@@ -1,0 +1,1092 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Peel — Fast, private file converter &amp; utility wheel for Mac</title>
+  <meta name="description" content="Convert, shrink, trim, mute, merge PDFs, remove backgrounds, and clean metadata right on your Mac. 100% offline, free, and open source." />
+  <link rel="icon" type="image/png" href="assets/icon.png" />
+  <style>
+    :root {
+      --bg: #FAF9F7;
+      --surface: #FFFFFF;
+      --surface-soft: #F3F1ED;
+      --ink: #141413;
+      --ink-muted: #5C5B57;
+      --ink-subtle: #8A8882;
+      --border: rgba(20, 20, 19, 0.09);
+      --accent: #FF5E1A;
+      --accent-soft: rgba(255, 94, 26, 0.10);
+      --accent-hover: #E64E0E;
+      --radius: 20px;
+      --radius-sm: 12px;
+      --shadow: 0 18px 50px rgba(20, 20, 19, 0.07), 0 2px 8px rgba(20, 20, 19, 0.04);
+      --shadow-sm: 0 6px 20px rgba(20, 20, 19, 0.05);
+      --max: 1120px;
+    }
+
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+      -webkit-font-smoothing: antialiased;
+      line-height: 1.55;
+    }
+
+    a { color: inherit; }
+
+    /* Nav */
+    .nav {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      backdrop-filter: saturate(180%) blur(20px);
+      -webkit-backdrop-filter: saturate(180%) blur(20px);
+      background: rgba(250, 249, 247, 0.82);
+      border-bottom: 1px solid var(--border);
+    }
+    .nav-inner {
+      max-width: var(--max);
+      margin: 0 auto;
+      padding: 14px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 20px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      text-decoration: none;
+      font-weight: 700;
+      font-size: 18px;
+      letter-spacing: -0.02em;
+    }
+    .brand img {
+      width: 30px;
+      height: 30px;
+      border-radius: 7px;
+    }
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 24px;
+      font-size: 14px;
+      color: var(--ink-muted);
+    }
+    .nav-links a { text-decoration: none; transition: color 0.15s; }
+    .nav-links a:hover { color: var(--ink); }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 11px 20px;
+      border-radius: 999px;
+      font-weight: 600;
+      font-size: 14px;
+      text-decoration: none;
+      border: 1px solid transparent;
+      cursor: pointer;
+      transition: transform 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
+    }
+    .btn:active { transform: scale(0.98); }
+    .btn-primary {
+      background: var(--accent);
+      color: #fff;
+      box-shadow: 0 8px 20px rgba(255, 94, 26, 0.25);
+    }
+    .btn-primary:hover { background: var(--accent-hover); transform: translateY(-1px); }
+    .btn-secondary {
+      background: var(--surface);
+      color: var(--ink);
+      border-color: var(--border);
+      box-shadow: var(--shadow-sm);
+    }
+    .btn-secondary:hover { background: #fff; border-color: rgba(20, 20, 19, 0.18); }
+    .btn-sm { padding: 8px 15px; font-size: 13px; }
+
+    /* Sections */
+    .container {
+      max-width: var(--max);
+      margin: 0 auto;
+      padding: 0 24px;
+    }
+    section { padding: 78px 0; }
+    .eyebrow {
+      display: inline-block;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--accent);
+      margin-bottom: 12px;
+    }
+    h1 {
+      font-size: clamp(38px, 6vw, 64px);
+      line-height: 1.05;
+      letter-spacing: -0.035em;
+      margin: 0 0 20px;
+      font-weight: 750;
+    }
+    h2 {
+      font-size: clamp(28px, 4vw, 42px);
+      line-height: 1.1;
+      letter-spacing: -0.03em;
+      margin: 0 0 14px;
+      font-weight: 700;
+    }
+    h3 {
+      font-size: 18px;
+      letter-spacing: -0.015em;
+      margin: 0 0 8px;
+      font-weight: 650;
+    }
+    .lead {
+      font-size: clamp(17px, 2vw, 20px);
+      color: var(--ink-muted);
+      max-width: 640px;
+      margin: 0 auto 32px;
+      line-height: 1.5;
+    }
+    .section-head {
+      text-align: center;
+      max-width: 680px;
+      margin: 0 auto 48px;
+    }
+    .section-head p {
+      color: var(--ink-muted);
+      font-size: 17px;
+      margin: 0;
+    }
+
+    /* Hero */
+    .hero {
+      padding: 64px 0 48px;
+      text-align: center;
+    }
+    .hero-icon {
+      width: 118px;
+      height: 118px;
+      margin: 0 auto 22px;
+      display: block;
+      filter: drop-shadow(0 18px 34px rgba(20, 20, 19, 0.16));
+    }
+    .hero-actions {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+    .hero-meta {
+      font-size: 13px;
+      color: var(--ink-subtle);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 14px;
+      margin-bottom: 44px;
+    }
+    .hero-meta span::before {
+      content: "•";
+      margin-right: 14px;
+      color: rgba(20, 20, 19, 0.22);
+    }
+    .hero-meta span:first-child::before { display: none; }
+    .hero-frame {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 26px;
+      padding: 12px;
+      box-shadow: var(--shadow);
+      overflow: hidden;
+    }
+    .hero-frame img {
+      width: 100%;
+      height: auto;
+      display: block;
+      border-radius: 16px;
+    }
+
+    /* Trust strip */
+    .trust-strip {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 16px;
+      margin-top: 28px;
+    }
+    .trust-item {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 18px 20px;
+      text-align: left;
+    }
+    .trust-item strong { display: block; font-size: 15px; margin-bottom: 3px; }
+    .trust-item span { font-size: 13px; color: var(--ink-muted); }
+
+    /* Interactive Wheel Demo */
+    .demo-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 28px;
+      padding: 36px;
+      box-shadow: var(--shadow);
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 40px;
+      align-items: center;
+    }
+    .file-pills, .mode-pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 18px;
+    }
+    .pill {
+      padding: 8px 15px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 600;
+      border: 1px solid var(--border);
+      background: var(--surface-soft);
+      color: var(--ink-muted);
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .pill:hover { color: var(--ink); border-color: rgba(20, 20, 19, 0.2); }
+    .pill.active {
+      background: var(--ink);
+      color: #fff;
+      border-color: var(--ink);
+    }
+    .pill.mode.active {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+    }
+    .wheel-stage {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 24px 12px;
+      border-radius: 22px;
+      background: radial-gradient(circle at 30% 25%, #FDECE3 0%, #EFECE7 55%, #DCE5F0 100%);
+      min-height: 360px;
+    }
+    .wheel-svg {
+      width: 280px;
+      height: 280px;
+      overflow: visible;
+    }
+    .petal-group { cursor: pointer; transition: transform 0.18s ease; transform-origin: 150px 150px; }
+    .petal-shape {
+      fill: rgba(255, 255, 255, 0.86);
+      stroke: rgba(20, 20, 19, 0.10);
+      stroke-width: 1.2;
+      transition: fill 0.15s ease, stroke 0.15s ease;
+    }
+    .petal-group:hover .petal-shape,
+    .petal-group.selected .petal-shape {
+      fill: var(--accent);
+      stroke: rgba(255, 94, 26, 0.6);
+    }
+    .petal-label {
+      font-size: 11px;
+      font-weight: 700;
+      fill: #1A1A19;
+      text-anchor: middle;
+      dominant-baseline: central;
+      pointer-events: none;
+      letter-spacing: 0.02em;
+    }
+    .petal-group:hover .petal-label,
+    .petal-group.selected .petal-label {
+      fill: #FFFFFF;
+    }
+    .wheel-center-title {
+      font-size: 14px;
+      font-weight: 800;
+      fill: var(--ink);
+      text-anchor: middle;
+    }
+    .wheel-center-sub {
+      font-size: 10.5px;
+      fill: var(--ink-muted);
+      text-anchor: middle;
+    }
+    .demo-caption {
+      margin-top: 14px;
+      background: rgba(255, 255, 255, 0.88);
+      border: 1px solid var(--border);
+      padding: 8px 16px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--ink);
+    }
+    .demo-list {
+      margin: 18px 0 0;
+      padding: 0;
+      list-style: none;
+      display: grid;
+      gap: 10px;
+    }
+    .demo-list li {
+      font-size: 14px;
+      color: var(--ink-muted);
+      padding: 10px 14px;
+      background: var(--surface-soft);
+      border-radius: var(--radius-sm);
+    }
+    .demo-list strong { color: var(--ink); }
+
+    /* Feature Grid */
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 18px;
+    }
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 18px;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 26px;
+      box-shadow: var(--shadow-sm);
+    }
+    .card-badge {
+      display: inline-block;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      margin-bottom: 14px;
+    }
+    .card p {
+      margin: 0;
+      color: var(--ink-muted);
+      font-size: 14.5px;
+    }
+
+    /* Gallery */
+    .shot-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 12px;
+      box-shadow: var(--shadow-sm);
+    }
+    .shot-card img {
+      width: 100%;
+      border-radius: 12px;
+      display: block;
+    }
+    .shot-card figcaption {
+      padding: 12px 6px 4px;
+      font-size: 14px;
+      color: var(--ink-muted);
+      text-align: center;
+    }
+    .shot-card figcaption strong { color: var(--ink); }
+
+    /* Full-width banner images */
+    .wide-img {
+      width: 100%;
+      border-radius: 22px;
+      border: 1px solid var(--border);
+      box-shadow: var(--shadow);
+      display: block;
+    }
+
+    /* Formats */
+    .format-box {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 22px;
+      padding: 28px;
+      box-shadow: var(--shadow-sm);
+    }
+    .format-tags {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 14px;
+    }
+    .tag {
+      font-size: 13px;
+      font-weight: 600;
+      padding: 6px 12px;
+      border-radius: 999px;
+      background: var(--surface-soft);
+      color: var(--ink);
+    }
+
+    /* Install */
+    .install-card {
+      background: #141413;
+      color: #F6F5F2;
+      border-radius: 28px;
+      padding: 48px 40px;
+      text-align: center;
+      box-shadow: var(--shadow);
+    }
+    .install-card p { color: rgba(246, 245, 242, 0.72); max-width: 560px; margin: 0 auto 28px; }
+    .cmd-box {
+      max-width: 680px;
+      margin: 22px auto 0;
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 14px;
+      padding: 14px 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      text-align: left;
+    }
+    .cmd-box code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 12.5px;
+      color: #FDECE3;
+      overflow-x: auto;
+      white-space: nowrap;
+    }
+    .copy-btn {
+      background: rgba(255, 255, 255, 0.14);
+      color: #fff;
+      border: none;
+      padding: 7px 13px;
+      border-radius: 8px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .copy-btn:hover { background: rgba(255, 255, 255, 0.24); }
+    .install-note { font-size: 13px; color: rgba(246, 245, 242, 0.56); margin-top: 18px; }
+
+    /* FAQ */
+    .faq { max-width: 760px; margin: 0 auto; display: grid; gap: 12px; }
+    details {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 18px 22px;
+    }
+    summary {
+      font-weight: 650;
+      font-size: 15.5px;
+      cursor: pointer;
+      list-style: none;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    summary::after { content: "+"; font-size: 20px; color: var(--accent); font-weight: 400; }
+    details[open] summary::after { content: "−"; }
+    details p { margin: 12px 0 0; color: var(--ink-muted); font-size: 14.5px; }
+
+    /* Footer */
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 38px 0 56px;
+      font-size: 14px;
+      color: var(--ink-muted);
+    }
+    .footer-inner {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+    }
+    .footer-links { display: flex; flex-wrap: wrap; gap: 20px; }
+    .footer-links a { text-decoration: none; }
+    .footer-links a:hover { color: var(--ink); }
+
+    @media (max-width: 900px) {
+      .demo-card { grid-template-columns: 1fr; padding: 24px; }
+      .grid-3 { grid-template-columns: 1fr; }
+      .grid-2 { grid-template-columns: 1fr; }
+      .trust-strip { grid-template-columns: repeat(2, 1fr); }
+      .nav-links { display: none; }
+    }
+    @media (max-width: 560px) {
+      .trust-strip { grid-template-columns: 1fr; }
+      section { padding: 56px 0; }
+      .install-card { padding: 34px 20px; }
+    }
+  </style>
+</head>
+<body>
+
+  <header class="nav">
+    <div class="nav-inner">
+      <a class="brand" href="#">
+        <img src="assets/icon.png" alt="Peel icon" />
+        <span>Peel</span>
+      </a>
+      <nav class="nav-links">
+        <a href="#wheel">Try the Wheel</a>
+        <a href="#features">Features</a>
+        <a href="#gallery">Screenshots</a>
+        <a href="#formats">Formats</a>
+        <a href="#faq">FAQ</a>
+      </nav>
+      <a class="btn btn-primary btn-sm" href="https://github.com/debajyotiadhikari/peel/releases/download/v2.4.0/Peel-2.4.0-arm64.dmg">Download v2.4.0</a>
+    </div>
+  </header>
+
+  <main>
+    <!-- Hero -->
+    <section class="hero">
+      <div class="container">
+        <img class="hero-icon" src="assets/icon.png" alt="Peel app icon" />
+        <span class="eyebrow">Free &amp; Open Source for macOS</span>
+        <h1>Convert, shrink &amp; tidy<br />any file — right at your cursor.</h1>
+        <p class="lead">
+          Peel lives quietly in your Mac's menu bar until you need it. Right-click a file or press <strong>⌃⌥Space</strong>, pick a glass petal, and you're done in a second. No websites, no uploads, no subscriptions.
+        </p>
+        <div class="hero-actions">
+          <a class="btn btn-primary" href="https://github.com/debajyotiadhikari/peel/releases/download/v2.4.0/Peel-2.4.0-arm64.dmg">Download for Mac (.dmg)</a>
+          <a class="btn btn-secondary" href="https://github.com/debajyotiadhikari/peel">View on GitHub</a>
+        </div>
+        <div class="hero-meta">
+          <span>v2.4.0</span>
+          <span>Apple Silicon · macOS 13+</span>
+          <span>MIT License</span>
+          <span>Everything bundled inside (33 MB)</span>
+        </div>
+
+        <div class="hero-frame">
+          <img src="assets/peel-in-finder.jpg" alt="Peel radial wheel appearing over a Finder file on Mac" />
+        </div>
+
+        <div class="trust-strip">
+          <div class="trust-item">
+            <strong>100% Offline</strong>
+            <span>Your photos, videos &amp; PDFs never leave your Mac.</span>
+          </div>
+          <div class="trust-item">
+            <strong>Nothing Else to Install</strong>
+            <span>FFmpeg, WebP, and ExifTool are packed inside the app.</span>
+          </div>
+          <div class="trust-item">
+            <strong> Originals Stay Safe</strong>
+            <span>Saves a verified copy next to your file by default.</span>
+          </div>
+          <div class="trust-item">
+            <strong>0% Idle CPU</strong>
+            <span>Sits silently in the menu bar with a one-click Shut Down button.</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Interactive Wheel Demo -->
+    <section id="wheel">
+      <div class="container">
+        <div class="section-head">
+          <span class="eyebrow">Interactive Preview</span>
+          <h2>One wheel that adapts to your file.</h2>
+          <p>Click a file type and mode below to see the exact petals Peel shows — never crowded, always 7 or fewer options at a glance.</p>
+        </div>
+
+        <div class="demo-card">
+          <div>
+            <h3 style="margin-bottom:10px;">1. Pick a file type</h3>
+            <div class="file-pills" id="file-pills">
+              <button class="pill active" data-type="image">Image</button>
+              <button class="pill" data-type="video">Video</button>
+              <button class="pill" data-type="audio">Audio</button>
+              <button class="pill" data-type="pdf">PDF</button>
+            </div>
+
+            <h3 style="margin-bottom:10px;">2. Switch wheel mode</h3>
+            <div class="mode-pills" id="mode-pills">
+              <button class="pill mode active" data-mode="convert">⇧ Convert</button>
+              <button class="pill mode" data-mode="tools">⌘ Tools</button>
+              <button class="pill mode" data-mode="actions">⌃ Actions</button>
+            </div>
+
+            <ul class="demo-list" id="demo-list"></ul>
+          </div>
+
+          <div class="wheel-stage">
+            <svg class="wheel-svg" id="wheel-svg" viewBox="0 0 300 300" aria-label="Interactive Peel radial wheel preview"></svg>
+            <div class="demo-caption" id="demo-caption">Hover or click any petal to see what it does.</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- How it works -->
+    <section>
+      <div class="container">
+        <div class="section-head">
+          <span class="eyebrow">How It Works</span>
+          <h2>Four steps. Zero giant app windows.</h2>
+          <p>Use whichever trigger feels natural — Finder right-click, shortcut, hold-and-drag, or the menu bar icon.</p>
+        </div>
+        <img class="wide-img" src="assets/how-it-works.png" alt="How Peel works in 4 simple steps" />
+      </div>
+    </section>
+
+    <!-- Features -->
+    <section id="features">
+      <div class="container">
+        <div class="section-head">
+          <span class="eyebrow">Everything Included in v2.4.0</span>
+          <h2>More than a converter. A daily Mac toolkit.</h2>
+          <p>Every tool below runs locally on your Mac using Rust, Swift, and Apple frameworks — ready right after you drag Peel to Applications.</p>
+        </div>
+
+        <img class="wide-img" src="assets/peel-toolkit-cards.jpg" alt="Shrink Video, PDF Toolkit, and Audio and Image cards" style="margin-bottom:28px;" />
+
+        <div class="grid-3">
+          <div class="card">
+            <span class="card-badge">Shrink Studio</span>
+            <h3>Hit exact MB or % targets</h3>
+            <p>Shrink videos, photos, audio, and PDFs with quick chips (200 KB, 2 MB, 10 MB, 25 MB, 50%, 75%). Pick H.265, AV1, WebM, or H.264 — with a Never-Bigger guard.</p>
+          </div>
+          <div class="card">
+            <span class="card-badge">Video Tools</span>
+            <h3>Trim, speed, mute &amp; snapshot</h3>
+            <p>Cut clips cleanly, speed up or slow down (0.25×–4×) without chipmunk audio, mute instantaneously without re-encoding, or export a crisp PNG frame.</p>
+          </div>
+          <div class="card">
+            <span class="card-badge">Audio Tools</span>
+            <h3>Normalize &amp; waveform video</h3>
+            <p>Level podcasts and voice notes to standard loudness (-16 LUFS), trim audio clips, or render a shareable waveform MP4 video.</p>
+          </div>
+          <div class="card">
+            <span class="card-badge">PDF Toolkit</span>
+            <h3>Merge, split, lock &amp; stamp</h3>
+            <p>Combine PDFs, split pages, add watermarks, lock or cleanly unlock passwords, export pages to 2× PNG/JPG, compress scans, and run offline OCR.</p>
+          </div>
+          <div class="card">
+            <span class="card-badge">Image &amp; Privacy</span>
+            <h3>Remove BG, OCR &amp; strip GPS</h3>
+            <p>Cut out subjects to transparent PNG (macOS 14+), copy text from screenshots, scan QR codes, and wipe hidden GPS/camera metadata while keeping rotation.</p>
+          </div>
+          <div class="card">
+            <span class="card-badge">Folders &amp; Design</span>
+            <h3>Clean names, SVG, PSD &amp; ZIP</h3>
+            <p>Scan a folder for space savings, optimize SVGs, inspect PSD headers safely, tidy messy filenames, convert Markdown to HTML, CSV↔TSV, and pack Windows-clean ZIPs.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Use cases graphic -->
+    <section>
+      <div class="container">
+        <img class="wide-img" src="assets/use-cases.png" alt="Real-world Peel use cases" />
+      </div>
+    </section>
+
+    <!-- Gallery -->
+    <section id="gallery">
+      <div class="container">
+        <div class="section-head">
+          <span class="eyebrow">Screenshots</span>
+          <h2>Native Liquid Glass, light or dark.</h2>
+          <p>Real renders from Peel — automatic Light &amp; Dark Mode, expandable overflow arcs, quick actions, and a compact progress pill.</p>
+        </div>
+
+        <div class="grid-2">
+          <figure class="shot-card">
+            <img src="assets/wheel-image.png" alt="Light Convert Wheel" />
+            <figcaption><strong>Light Convert Wheel</strong> — favorite formats sit on the main ring.</figcaption>
+          </figure>
+          <figure class="shot-card">
+            <img src="assets/wheel-dark-tools.png" alt="Dark Tools Wheel" />
+            <figcaption><strong>Dark Tools Wheel</strong> — shrink, clean metadata, remove BG, OCR, QR, ZIP.</figcaption>
+          </figure>
+          <figure class="shot-card">
+            <img src="assets/wheel-video-fan.png" alt="Video Dual-Ring Fan" />
+            <figcaption><strong>Dual-Ring Overflow Fan</strong> — every extra video &amp; audio format stays one hover away.</figcaption>
+          </figure>
+          <figure class="shot-card">
+            <img src="assets/wheel-actions.png" alt="Quick File Actions Wheel" />
+            <figcaption><strong>Quick File Actions</strong> — AirDrop, Float Shelf, Copy, Move, Path, Terminal.</figcaption>
+          </figure>
+          <figure class="shot-card">
+            <img src="assets/wheel-empty-drop.png" alt="Empty Drop Hub" />
+            <figcaption><strong>Drop Wheel</strong> — click "Drop files" to browse or drag straight in.</figcaption>
+          </figure>
+          <figure class="shot-card">
+            <img src="assets/wheel-progress.png" alt="Progress Pill" />
+            <figcaption><strong>Compact Progress Pill</strong> — stays out of your way while files process.</figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <!-- Formats -->
+    <section id="formats">
+      <div class="container">
+        <div class="section-head">
+          <span class="eyebrow">41 Formats &amp; Codecs</span>
+          <h2>If you download it, Peel can probably convert it.</h2>
+          <p>Over 300 verified format pairs, checked by reading each file's real header — not just trusting its extension.</p>
+        </div>
+
+        <div class="grid-2">
+          <div class="format-box">
+            <h3>Images (7 + PDF)</h3>
+            <div class="format-tags">
+              <span class="tag">JPG</span><span class="tag">PNG</span><span class="tag">HEIC</span><span class="tag">WebP</span>
+              <span class="tag">TIFF</span><span class="tag">BMP</span><span class="tag">GIF</span><span class="tag">→ PDF</span>
+            </div>
+          </div>
+          <div class="format-box">
+            <h3>Video (13 + GIF &amp; audio)</h3>
+            <div class="format-tags">
+              <span class="tag">MP4 (H.264)</span><span class="tag">H.265 (HEVC)</span><span class="tag">AV1</span><span class="tag">WebM (VP9)</span>
+              <span class="tag">ProRes 422</span><span class="tag">MOV</span><span class="tag">MKV</span><span class="tag">AVI</span>
+              <span class="tag">WMV</span><span class="tag">M4V</span><span class="tag">FLV</span><span class="tag">TS</span><span class="tag">3GP</span>
+            </div>
+          </div>
+          <div class="format-box">
+            <h3>Audio (10)</h3>
+            <div class="format-tags">
+              <span class="tag">MP3</span><span class="tag">M4A</span><span class="tag">ALAC</span><span class="tag">WAV</span>
+              <span class="tag">FLAC</span><span class="tag">OGG</span><span class="tag">Opus</span><span class="tag">AIFF</span>
+              <span class="tag">AAC</span><span class="tag">WMA</span>
+            </div>
+          </div>
+          <div class="format-box">
+            <h3>Documents, Subtitles &amp; Archives</h3>
+            <div class="format-tags">
+              <span class="tag">PDF</span><span class="tag">DOCX</span><span class="tag">RTF</span><span class="tag">TXT</span>
+              <span class="tag">HTML</span><span class="tag">ODT</span><span class="tag">Markdown → HTML</span>
+              <span class="tag">CSV ↔ TSV</span><span class="tag">SRT ↔ VTT → TXT</span>
+              <span class="tag">ZIP</span><span class="tag">TAR</span><span class="tag">TAR.GZ</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Download -->
+    <section id="download">
+      <div class="container">
+        <div class="install-card">
+          <span class="eyebrow" style="color:#FF8C5A;">Ready in 10 Seconds</span>
+          <h2 style="color:#fff;">Download Peel v2.4.0</h2>
+          <p>Drag Peel into Applications and start converting. All media engines are bundled inside the DMG — no Homebrew or Terminal setup required.</p>
+          <div class="hero-actions" style="margin-bottom:0;">
+            <a class="btn btn-primary" href="https://github.com/debajyotiadhikari/peel/releases/download/v2.4.0/Peel-2.4.0-arm64.dmg">Download DMG (33 MB)</a>
+            <a class="btn btn-secondary" style="background:rgba(255,255,255,0.1);color:#fff;border-color:rgba(255,255,255,0.2);" href="https://github.com/debajyotiadhikari/peel/releases/download/v2.4.0/Peel-2.4.0-arm64.zip">Download ZIP (26 MB)</a>
+          </div>
+          <div class="cmd-box">
+            <code id="install-cmd">curl -fsSL https://raw.githubusercontent.com/debajyotiadhikari/peel/main/install.sh | bash</code>
+            <button class="copy-btn" id="copy-btn">Copy</button>
+          </div>
+          <p class="install-note">Apple Silicon (M1–M4), macOS 13+. On first launch from a browser download, open System Settings → Privacy &amp; Security → Open Anyway if macOS asks.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- FAQ -->
+    <section id="faq">
+      <div class="container">
+        <div class="section-head">
+          <span class="eyebrow">FAQ</span>
+          <h2>Common questions</h2>
+        </div>
+        <div class="faq">
+          <details>
+            <summary>Is Peel really free? Any watermarks or limits?</summary>
+            <p>Yes — completely free and open source under the MIT license. No accounts, no subscriptions, no watermarks, and no file-count limits.</p>
+          </details>
+          <details>
+            <summary>Do I need to install Homebrew, FFmpeg, or anything else?</summary>
+            <p>No. The DMG and ZIP already bundle FFmpeg, FFprobe, WebP (cwebp), and ExifTool inside Peel.app. Just drag to Applications and open it.</p>
+          </details>
+          <details>
+            <summary>Do my files ever get uploaded to the internet?</summary>
+            <p>Never. Everything runs locally on your Mac. Turn Wi-Fi off and Peel works identically.</p>
+          </details>
+          <details>
+            <summary>Can Peel accidentally break or delete my original file?</summary>
+            <p>No. Peel writes to a hidden temp file first, verifies the output (file header, dimensions, streams, PDF pages, or archive CRCs), and saves a new copy right beside your original. Even if you opt into Replace Original in Settings, the original moves to Trash so you can recover it.</p>
+          </details>
+          <details>
+            <summary>How do I close or stop Peel completely?</summary>
+            <p>Click the Peel icon in your menu bar and hit the red Shut Down button (also available in Settings). It stops running tasks, cleans temp files, and exits cleanly.</p>
+          </details>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container footer-inner">
+      <div>Built by <strong>Debajyoti Adhikari</strong> · MIT License</div>
+      <div class="footer-links">
+        <a href="https://github.com/debajyotiadhikari/peel">GitHub</a>
+        <a href="https://github.com/debajyotiadhikari/peel/releases/latest">Releases</a>
+        <a href="https://github.com/debajyotiadhikari/peel/blob/main/THIRD_PARTY_LICENSES.md">Third-Party Licenses</a>
+        <a href="https://www.linkedin.com/in/debajyotiadhikari/">LinkedIn</a>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    const DATA = {
+      image: {
+        convert: {
+          center: "IMAGE",
+          sub: "7 formats + PDF",
+          petals: [
+            ["JPG", "Universal photo format, keeps rotation and colors."],
+            ["PNG", "Lossless image with full transparency."],
+            ["WebP", "Smaller web-ready image format."],
+            ["HEIC", "Compact Apple photo format."],
+            ["TIFF", "High-detail archival format."],
+            ["BMP", "Uncompressed bitmap image."],
+            ["PDF", "Wraps the image into a clean print-ready PDF."]
+          ]
+        },
+        tools: {
+          center: "TOOLS",
+          sub: "smart image tools",
+          petals: [
+            ["SHRINK", "Pick 200 KB, 2 MB, % target, or custom MB size."],
+            ["CLEAN", "Strip hidden GPS & camera metadata safely."],
+            ["NO BG", "Offline subject cutout to transparent PNG (macOS 14+)."],
+            ["OCR", "Copy text out of photos & screenshots offline."],
+            ["SCAN QR", "Read QR codes inside any image offline."],
+            ["ZIP", "Pack into a Windows-clean ZIP without .DS_Store."]
+          ]
+        }
+      },
+      video: {
+        convert: {
+          center: "VIDEO",
+          sub: "13 codecs + audio",
+          petals: [
+            ["MP4", "H.264 universal playback anywhere."],
+            ["H.265", "Much smaller modern HEVC video."],
+            ["AV1", "Smallest next-gen streaming codec."],
+            ["WebM", "VP9 format built for the web."],
+            ["MOV", "QuickTime container for Mac editing."],
+            ["GIF", "Short looping animated clip."],
+            ["AUDIO", "Pull MP3, M4A, WAV, FLAC, or Opus out."]
+          ]
+        },
+        tools: {
+          center: "TOOLS",
+          sub: "smart video tools",
+          petals: [
+            ["SHRINK", "Hit exact MB or % with H.265, AV1, WebM, or H.264."],
+            ["TRIM", "Cut start & end points cleanly (with safe fallback)."],
+            ["SPEED", "0.25× to 4× speed with natural pitch-preserved audio."],
+            ["MUTE", "Remove the audio track instantly with zero re-encoding."],
+            ["SNAP", "Export a sharp PNG frame from the video."],
+            ["CLEAN", "Wipe hidden container tags & location metadata."],
+            ["ZIP", "Pack into a clean ZIP archive."]
+          ]
+        }
+      },
+      audio: {
+        convert: {
+          center: "AUDIO",
+          sub: "10 formats",
+          petals: [
+            ["MP3", "Plays everywhere, compact size."],
+            ["M4A", "Clean AAC audio for Apple devices."],
+            ["ALAC", "Apple Lossless studio quality."],
+            ["WAV", "Uncompressed audio for editing."],
+            ["FLAC", "Lossless compression for music libraries."],
+            ["Opus", "Tiny voice notes with crisp clarity."],
+            ["OGG", "Open format for web and games."]
+          ]
+        },
+        tools: {
+          center: "TOOLS",
+          sub: "smart audio tools",
+          petals: [
+            ["SHRINK", "Lower bitrate or target a smaller file size."],
+            ["NORM", "Level volume smoothly to -16 LUFS."],
+            ["TRIM", "Cut clips cleanly without losing quality."],
+            ["VISUAL", "Render a shareable orange waveform MP4 video."],
+            ["CLEAN", "Remove embedded tags and metadata."],
+            ["ZIP", "Pack into a clean ZIP archive."]
+          ]
+        }
+      },
+      pdf: {
+        convert: {
+          center: "PDF",
+          sub: "pages & docs",
+          petals: [
+            ["TO PNG", "Export every PDF page as crisp 2× PNG."],
+            ["TO JPG", "Export pages as lightweight JPG images."],
+            ["TXT", "Extract readable text cleanly."],
+            ["ZIP", "Pack PDFs cleanly for sharing."]
+          ]
+        },
+        tools: {
+          center: "TOOLS",
+          sub: "smart PDF tools",
+          petals: [
+            ["SHRINK", "Compress large scans with an honest warning if rasterized."],
+            ["SPLIT", "Split pages out (or select multiple PDFs to merge)."],
+            ["OCR", "Extract searchable text from scanned PDFs offline."],
+            ["STAMP", "Add a clean diagonal text watermark."],
+            ["LOCK", "Password-protect or cleanly unlock a PDF."],
+            ["TO PNG", "Render pages to 2× images."],
+            ["CLEAN", "Strip author and document metadata."]
+          ]
+        }
+      }
+    };
+
+    const ACTIONS = {
+      center: "ACTIONS",
+      sub: "any file or folder",
+      petals: [
+        ["AIRDROP", "Open macOS AirDrop straight with your selected files."],
+        ["FLOAT", "Pin files to a sleek edge shelf with Space Quick Look."],
+        ["COPY", "Copy the actual files to your clipboard."],
+        ["MOVE", "Pick a folder and move files safely."],
+        ["PATH", "Copy full POSIX paths to your clipboard."],
+        ["TERM", "Open Terminal, iTerm, Ghostty, Warp, or Kitty here."]
+      ]
+    };
+
+    let currentType = "image";
+    let currentMode = "convert";
+
+    const svg = document.getElementById("wheel-svg");
+    const caption = document.getElementById("demo-caption");
+    const list = document.getElementById("demo-list");
+
+    function polar(cx, cy, r, deg) {
+      const rad = (deg - 90) * Math.PI / 180;
+      return [cx + r * Math.cos(rad), cy + r * Math.sin(rad)];
+    }
+
+    function petalPath(cx, cy, rIn, rOut, a0, a1) {
+      const gap = 3.2;
+      const s = a0 + gap / 2;
+      const e = a1 - gap / 2;
+      const [x1, y1] = polar(cx, cy, rOut, s);
+      const [x2, y2] = polar(cx, cy, rOut, e);
+      const [x3, y3] = polar(cx, cy, rIn, e);
+      const [x4, y4] = polar(cx, cy, rIn, s);
+      const large = (e - s) > 180 ? 1 : 0;
+      return `M ${x1} ${y1} A ${rOut} ${rOut} 0 ${large} 1 ${x2} ${y2} L ${x3} ${y3} A ${rIn} ${rIn} 0 ${large} 0 ${x4} ${y4} Z`;
+    }
+
+    function renderWheel() {
+      const model = currentMode === "actions" ? ACTIONS : DATA[currentType][currentMode];
+      const n = model.petals.length;
+      const step = 360 / n;
+      svg.innerHTML = "";
+
+      model.petals.forEach(([label, desc], i) => {
+        const a0 = -step / 2 + i * step;
+        const a1 = a0 + step;
+        const g = document.createElementNS("http://www.w3.org/2000/svg", "g");
+        g.setAttribute("class", "petal-group" + (i === 0 ? " selected" : ""));
+
+        const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+        path.setAttribute("class", "petal-shape");
+        path.setAttribute("d", petalPath(150, 150, 62, 132, a0, a1));
+
+        const [tx, ty] = polar(150, 150, 97, (a0 + a1) / 2);
+        const text = document.createElementNS("http://www.w3.org/2000/svg", "text");
+        text.setAttribute("class", "petal-label");
+        text.setAttribute("x", tx);
+        text.setAttribute("y", ty);
+        text.textContent = label;
+
+        const activate = () => {
+          svg.querySelectorAll(".petal-group").forEach(el => el.classList.remove("selected"));
+          g.classList.add("selected");
+          caption.textContent = `${label} — ${desc}`;
+        };
+        g.addEventListener("mouseenter", activate);
+        g.addEventListener("click", activate);
+
+        g.appendChild(path);
+        g.appendChild(text);
+        svg.appendChild(g);
+      });
+
+      const title = document.createElementNS("http://www.w3.org/2000/svg", "text");
+      title.setAttribute("class", "wheel-center-title");
+      title.setAttribute("x", "150");
+      title.setAttribute("y", "146");
+      title.textContent = model.center;
+
+      const sub = document.createElementNS("http://www.w3.org/2000/svg", "text");
+      sub.setAttribute("class", "wheel-center-sub");
+      sub.setAttribute("x", "150");
+      sub.setAttribute("y", "164");
+      sub.textContent = model.sub;
+
+      svg.appendChild(title);
+      svg.appendChild(sub);
+
+      caption.textContent = `${model.petals[0][0]} — ${model.petals[0][1]}`;
+      list.innerHTML = model.petals
+        .map(([l, d]) => `<li><strong>${l}:</strong> ${d}</li>`)
+        .join("");
+    }
+
+    document.querySelectorAll("#file-pills .pill").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("#file-pills .pill").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        currentType = btn.dataset.type;
+        if (currentMode === "actions") {
+          currentMode = "convert";
+          document.querySelectorAll("#mode-pills .pill").forEach(b => b.classList.toggle("active", b.dataset.mode === "convert"));
+        }
+        renderWheel();
+      });
+    });
+
+    document.querySelectorAll("#mode-pills .pill").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("#mode-pills .pill").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        currentMode = btn.dataset.mode;
+        renderWheel();
+      });
+    });
+
+    document.getElementById("copy-btn").addEventListener("click", async () => {
+      const cmd = document.getElementById("install-cmd").textContent;
+      try {
+        await navigator.clipboard.writeText(cmd);
+        const btn = document.getElementById("copy-btn");
+        btn.textContent = "Copied!";
+        setTimeout(() => btn.textContent = "Copy", 1800);
+      } catch (_) {}
+    });
+
+    renderWheel();
+  </script>
+</body>
+</html>
