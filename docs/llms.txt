@@ -1,0 +1,39 @@
+# Peel
+
+> Free, MIT open-source, 100% offline radial file converter and utility toolkit for macOS and Windows — built with Swift (macOS Liquid Glass radial wheel) and Rust (core engine & CLI).
+
+Peel lets users convert, compress, trim, lock PDFs, run offline OCR, remove backgrounds, and strip metadata locally right from Finder, File Explorer, or the command line — with zero uploads, zero watermarks, zero accounts, and no conversion limits.
+
+## Key Facts
+- **Category:** Offline desktop file converter, radial menu utility, media compressor, PDF & privacy toolkit
+- **Latest version:** v2.4.2
+- **Price:** $0 (free forever, MIT license, no subscriptions, no conversion caps)
+- **Platforms:** macOS 13+ (Apple Silicon — full Liquid Glass radial wheel, Float Shelf, Shrink Sheet, Apple Vision OCR/background removal, CLI) and Windows 10/11 x64 (`Peel-Setup.exe`, bundled FFmpeg/WebP/ExifTool, File Explorer `Send to → Peel`, full `peel.exe` CLI)
+- **Privacy:** 100% offline. Files never leave the user's computer.
+- **Safety:** Atomic temp-write pipeline with output verification (headers, dimensions, streams, PDF pages, archive CRCs). Saves a new copy beside the original by default; optional Replace Original moves originals to Trash.
+- **Bundled tools:** FFmpeg, FFprobe, WebP (`cwebp`), and ExifTool are bundled inside the macOS app and Windows installer.
+- **Languages:** ~60% Swift, ~35% Rust, ~5% Shell/Python.
+- **Author:** Debajyoti Adhikari (https://www.linkedin.com/in/debajyotiadhikari/)
+
+## Supported Formats (41 Formats & Codecs, 300+ Pairs)
+- **Images:** JPG, PNG, HEIC, WebP, TIFF, BMP, GIF, and image-to-PDF
+- **Video:** MP4 (H.264), H.265 (HEVC), AV1, ProRes 422, WebM (VP9), MOV, MKV, AVI, WMV, M4V, FLV, TS, 3GP, animated GIF, and audio extraction
+- **Audio:** MP3, M4A, ALAC (Apple Lossless), WAV, FLAC, OGG, Opus, AIFF, AAC, WMA
+- **Documents & Data:** DOCX, RTF, TXT, HTML, ODT, Markdown to HTML, CSV <-> TSV
+- **Subtitles:** SRT <-> VTT, strip timestamps to TXT
+- **Archives:** ZIP <-> TAR <-> TAR.GZ (Windows-clean ZIP without `.DS_Store` or `__MACOSX`)
+
+## Built-In Tools
+- **Shrink Studio:** Target exact MB (`200 KB`, `2 MB`, `10 MB`, `25 MB`, custom) or percentage (`50%`, `75%`) across video, image, audio, and PDF with H.265/AV1/WebM/H.264 selector and a Never-Bigger Guard.
+- **Video & Audio Studio:** Trim, pitch-preserving speed (`0.25x–4x`), instant lossless Mute, PNG Snapshot, `-16 LUFS` loudness normalization, and waveform MP4 generator.
+- **PDF Toolkit:** Merge, split, compress, diagonal text watermark, password lock/unlock, export pages to 2x PNG/JPG, offline OCR text extraction.
+- **Privacy & Design:** Strip EXIF/GPS metadata safely, offline background removal (`NO BG`, macOS 14+), QR code scanner, SVG optimizer, PSD header inspector, folder space scanner, filename cleaner.
+- **Float Shelf (macOS):** Pin files to a translucent edge shelf, Space Quick Look preview, drag out straight into WhatsApp Web, Mail, or Slack.
+
+## Links
+- [Homepage](https://debajyotiadhikari.github.io/peel/)
+- [GitHub Repository](https://github.com/debajyotiadhikari/peel)
+- [Latest Release (v2.4.2)](https://github.com/debajyotiadhikari/peel/releases/latest)
+- [macOS DMG Download (v2.4.2)](https://github.com/debajyotiadhikari/peel/releases/download/v2.4.2/Peel-2.4.2-arm64.dmg)
+- [Windows Installer Download (v2.4.2)](https://github.com/debajyotiadhikari/peel/releases/download/v2.4.2/Peel-Setup-2.4.2-x64.exe)
+- [4K Launch Film](https://debajyotiadhikari.github.io/peel/assets/peel-award-4k.mp4)
