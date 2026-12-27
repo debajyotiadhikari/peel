@@ -5,19 +5,18 @@
   <p>A fast, private file converter &amp; utility wheel that lives quietly in your menu bar.<br />No websites. No uploading. No subscriptions. 100% free &amp; offline.</p>
 
   <p>
-    <a href="https://github.com/debajyotiadhikari/peel/releases/download/v2.4.2/Peel-2.4.2-arm64.dmg"><img src="https://img.shields.io/badge/macOS-Download%20.dmg-FF5E1A?style=for-the-badge&logo=apple&logoColor=white" alt="Download Peel for macOS" /></a>
-    <a href="https://github.com/debajyotiadhikari/peel/releases/download/v2.4.2/Peel-Setup-2.4.2-x64.exe"><img src="https://img.shields.io/badge/Windows-Download%20.exe-0078D4?style=for-the-badge&logo=windows&logoColor=white" alt="Download Peel for Windows" /></a>
-    <a href="https://debajyotiadhikari.github.io/peel/"><img src="https://img.shields.io/badge/Visit-Website-141413?style=for-the-badge" alt="Visit Peel Website" /></a>
+    <a href="https://github.com/debajyotiadhikari/peel/releases/download/v2.4.2/Peel-2.4.2-arm64.dmg"><img src="docs/assets/badges/btn-macos.svg" height="40" alt="Download Peel for macOS (.dmg)" /></a>&nbsp;
+    <a href="https://github.com/debajyotiadhikari/peel/releases/download/v2.4.2/Peel-Setup-2.4.2-x64.exe"><img src="docs/assets/badges/btn-windows.svg" height="40" alt="Download Peel for Windows (.exe)" /></a>&nbsp;
+    <a href="https://debajyotiadhikari.github.io/peel/"><img src="docs/assets/badges/btn-website.svg" height="40" alt="Visit Website" /></a>
   </p>
 
   <p>
-    <a href="https://github.com/debajyotiadhikari/peel/releases/latest"><img src="https://img.shields.io/github/v/release/debajyotiadhikari/peel?style=flat-square&color=FF5E1A&label=release" alt="Latest Release" /></a>
-    <a href="https://github.com/debajyotiadhikari/peel/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/debajyotiadhikari/peel/ci.yml?style=flat-square&label=CI" alt="CI" /></a>
-    <img src="https://img.shields.io/badge/macOS-13%2B%20Apple%20Silicon-111111?style=flat-square&logo=apple" alt="macOS Apple Silicon" />
-    <img src="https://img.shields.io/badge/Windows-10%2F11%20x64-0078D4?style=flat-square&logo=windows&logoColor=white" alt="Windows 10/11" />
-    <img src="https://img.shields.io/badge/built%20with-Swift%20%2B%20Rust-FF5E1A?style=for-the-badge&logo=swift&logoColor=white" alt="Swift + Rust" />
-    <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-30D158?style=flat-square" alt="MIT License" /></a>
-    <a href="https://www.linkedin.com/in/debajyotiadhikari/"><img src="https://img.shields.io/badge/connect-LinkedIn-0A66C2?style=flat-square&logo=linkedin&logoColor=white" alt="Connect on LinkedIn" /></a>
+    <a href="https://github.com/debajyotiadhikari/peel/releases/latest"><img src="docs/assets/badges/badge-release.svg" height="26" alt="v2.4.2" /></a>&nbsp;
+    <img src="docs/assets/badges/badge-macos.svg" height="26" alt="macOS 13+ Silicon" />&nbsp;
+    <img src="docs/assets/badges/badge-windows.svg" height="26" alt="Windows 10/11 x64" />&nbsp;
+    <img src="docs/assets/badges/badge-stack.svg" height="26" alt="Swift + Rust" />&nbsp;
+    <a href="LICENSE"><img src="docs/assets/badges/badge-license.svg" height="26" alt="MIT License" /></a>&nbsp;
+    <a href="https://www.linkedin.com/in/debajyotiadhikari/"><img src="docs/assets/badges/badge-linkedin.svg" height="26" alt="LinkedIn" /></a>
   </p>
 </div>
 
@@ -26,7 +25,7 @@
 </p>
 
 <p align="center">
-  <a href="https://debajyotiadhikari.github.io/peel/assets/peel-keynote.mp4"><img src="https://img.shields.io/badge/Watch%2045s%20Launch%20Film-Sound%20On-FF5E1A?style=for-the-badge" alt="Watch Peel 45-second launch film" /></a>
+  <a href="https://debajyotiadhikari.github.io/peel/assets/peel-keynote.mp4"><img src="docs/assets/badges/btn-film.svg" height="40" alt="Watch 45s Launch Film (Sound On)" /></a>
 </p>
 
 <p align="center">
