@@ -1423,17 +1423,23 @@ fn run_doctor() -> Vec<DoctorCheck> {
         check_bin("ffmpeg", &["-version"], true),
         check_bin("ffprobe", &["-version"], true),
         check_bin("cwebp", &["-version"], true),
-        check_bin("/usr/bin/sips", &["--version"], true),
-        check_bin("/usr/bin/textutil", &["-help"], true),
-        check_bin("exiftool", &["-ver"], false),
     ];
-    let has_native = engine_macos::find_native_helper().is_some();
-    checks.push(DoctorCheck {
-        name: "peel-native".to_string(),
-        ok: has_native,
-        required: false,
-        detail: if has_native { "bundled".into() } else { "fallback to sips".into() },
-    });
+    #[cfg(target_os = "macos")]
+    {
+        checks.push(check_bin("/usr/bin/sips", &["--version"], true));
+        checks.push(check_bin("/usr/bin/textutil", &["-help"], true));
+    }
+    checks.push(check_bin("exiftool", &["-ver"], false));
+    #[cfg(target_os = "macos")]
+    {
+        let has_native = engine_macos::find_native_helper().is_some();
+        checks.push(DoctorCheck {
+            name: "peel-native".to_string(),
+            ok: has_native,
+            required: false,
+            detail: if has_native { "bundled".into() } else { "fallback to sips".into() },
+        });
+    }
     checks
 }
 

@@ -84,6 +84,28 @@ if [ -d "/opt/homebrew/bin" ] && [ -w "/opt/homebrew/bin" ] && { [ ! -e "$CLI_LI
   ln -sf "$APP_DEST/Contents/MacOS/peel" "$CLI_LINK"
 fi
 
+# On older macOS versions (13–26), bundled Homebrew dylibs built on macOS 27 may not load.
+# Verify the bundled tools actually execute; only fall back to Homebrew if needed.
+BUNDLED_FFMPEG="$APP_DEST/Contents/Resources/vendor/bin/ffmpeg"
+BUNDLED_CWEBP="$APP_DEST/Contents/Resources/vendor/bin/cwebp"
+NEED_COMPAT=0
+if [ -x "$BUNDLED_FFMPEG" ] && ! "$BUNDLED_FFMPEG" -version >/dev/null 2>&1; then
+  NEED_COMPAT=1
+fi
+if [ -x "$BUNDLED_CWEBP" ] && ! "$BUNDLED_CWEBP" -version >/dev/null 2>&1; then
+  NEED_COMPAT=1
+fi
+if [ "$NEED_COMPAT" -eq 1 ]; then
+  echo "==> Older macOS detected ($(sw_vers -productVersion)); setting up compatible media tools..."
+  if command -v brew >/dev/null 2>&1; then
+    brew install ffmpeg webp exiftool
+    echo "==> Compatible media tools installed. Peel will use them automatically."
+  else
+    echo "==> Tip: Install Homebrew (https://brew.sh) and run 'brew install ffmpeg webp exiftool'"
+    echo "    for full video & WebP support on this macOS version."
+  fi
+fi
+
 open "$APP_DEST"
 
 echo ""

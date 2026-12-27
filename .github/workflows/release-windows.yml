@@ -1,0 +1,71 @@
+name: Build Windows Installer (Inno Setup)
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version (e.g. 2.4.2)"
+        required: false
+        default: "2.4.2"
+
+permissions:
+  contents: read
+
+jobs:
+  windows-build:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Build Peel Rust engine (peel.exe)
+        run: cargo build --workspace --release
+
+      - name: Fetch static Windows ffmpeg / ffprobe / cwebp
+        shell: pwsh
+        run: |
+          $vendor = "dist-windows/vendor/bin"
+          New-Item -ItemType Directory -Force -Path $vendor | Out-Null
+
+          # FFmpeg essentials static build (gyan.dev)
+          $ffZip = "dist-windows/ffmpeg.zip"
+          Invoke-WebRequest -Uri "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip" -OutFile $ffZip
+          Expand-Archive -Path $ffZip -DestinationPath "dist-windows/ff" -Force
+          $ffBin = Get-ChildItem -Path "dist-windows/ff" -Recurse -Filter "ffmpeg.exe" | Select-Object -First 1
+          $fpBin = Get-ChildItem -Path "dist-windows/ff" -Recurse -Filter "ffprobe.exe" | Select-Object -First 1
+          Copy-Item $ffBin.FullName "$vendor/ffmpeg.exe" -Force
+          Copy-Item $fpBin.FullName "$vendor/ffprobe.exe" -Force
+
+          # libwebp Windows x64 static build (cwebp.exe)
+          $wpZip = "dist-windows/webp.zip"
+          Invoke-WebRequest -Uri "https://storage.googleapis.com/downloads.webmproject.org/releases/webp/libwebp-1.4.0-windows-x64.zip" -OutFile $wpZip
+          Expand-Archive -Path $wpZip -DestinationPath "dist-windows/wp" -Force
+          $cwBin = Get-ChildItem -Path "dist-windows/wp" -Recurse -Filter "cwebp.exe" | Select-Object -First 1
+          Copy-Item $cwBin.FullName "$vendor/cwebp.exe" -Force
+
+          Get-ChildItem $vendor
+
+      - name: Install Inno Setup
+        shell: pwsh
+        run: choco install innosetup -y --no-progress
+
+      - name: Build single-file Peel-Setup-x64.exe
+        shell: pwsh
+        run: |
+          $ver = "${{ inputs.version }}"
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DAppVersion=$ver" "packaging\windows\peel.iss"
+          Get-FileHash "dist-windows\Peel-Setup-$ver-x64.exe" -Algorithm SHA256 | Format-List
+
+      - name: Smoke test peel.exe
+        shell: pwsh
+        run: |
+          .\target\release\peel.exe doctor
+
+      - name: Upload Windows installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: peel-windows-installer
+          path: dist-windows/Peel-Setup-*-x64.exe

@@ -128,18 +128,19 @@ Turning an iPhone `.heic` photo into a `.jpg`, shrinking a huge video for WhatsA
 
 ## Install in 10 Seconds
 
-### Option 1: One-Line Terminal Installer (Recommended — Zero Gatekeeper Prompt!)
+### Option 1: One-Line Terminal Installer (Easiest — No Security Warnings!)
 ```bash
 curl -fsSL https://raw.githubusercontent.com/debajyotiadhikari/peel/main/install.sh | bash
 ```
-Downloads the latest release, verifies the SHA-256 checksum, installs `/Applications/Peel.app`, clears macOS's browser quarantine flag so it opens immediately with no *"Privacy & Security → Open Anyway"* steps, and links the `peel` CLI. No Homebrew needed.
+- **Do you need Homebrew?** **No** on macOS 27+ (everything is bundled inside `Peel.app`). On older macOS (13–26), the installer checks if the bundled media tools run and automatically installs compatible ones via Homebrew if needed.
+- Downloads the latest release, verifies the SHA-256 checksum, installs `/Applications/Peel.app`, clears macOS's browser quarantine flag so it opens immediately with **no *"Privacy & Security → Open Anyway"* steps**, and links the `peel` CLI.
 
-### Option 2: Download the DMG
+### Option 2: Download the Single `.dmg`
 - Download **[Peel-2.4.2-arm64.dmg](https://github.com/debajyotiadhikari/peel/releases/download/v2.4.2/Peel-2.4.2-arm64.dmg)** (32 MB) and drag Peel to Applications.
-- **`ffmpeg`, `ffprobe`, `cwebp`, and `exiftool` are all bundled inside.** No Homebrew required.
+- **`ffmpeg`, `ffprobe`, `cwebp`, and `exiftool` are all bundled inside.** No Homebrew required on macOS 27+.
 - Also available as **[Peel-2.4.2-arm64.zip](https://github.com/debajyotiadhikari/peel/releases/download/v2.4.2/Peel-2.4.2-arm64.zip)** (26 MB) or standalone CLI on **[GitHub Releases](https://github.com/debajyotiadhikari/peel/releases/latest)**.
-- *Why macOS warns on browser downloads:* Peel is ad-hoc signed rather than Apple-notarized (no paid Apple Developer ID yet). On a browser download, open **System Settings → Privacy & Security → Open Anyway**, or use Option 1 above to skip the prompt cleanly.
-- *Compatibility note:* `PeelApp` and `peel-native` now target **macOS 13.0+**. Note that the bundled media libraries (`ffmpeg`/`ffprobe`/`cwebp`) in local builds inherit the host Homebrew macOS version (`27.x`); older macOS versions may need Homebrew `ffmpeg`/`webp` or a build produced on an older macOS runner.
+- *Why macOS warns on browser downloads:* Peel is ad-hoc signed rather than Apple-notarized (no paid Apple Developer ID yet). On a browser download, open **System Settings → Privacy & Security → Open Anyway**, or use **Option 1** above to skip the prompt cleanly.
+- *Compatibility:* `PeelApp` and `peel-native` target **macOS 13.0+**, and Peel automatically falls back to system `/opt/homebrew/bin` tools if bundled libraries require a newer macOS version.
 
 ### Option 3: Build from Source
 ```bash

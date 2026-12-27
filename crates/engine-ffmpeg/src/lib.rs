@@ -2,6 +2,7 @@ use core_engine::matrix::{ConversionPlan, QualityPreset};
 use core_engine::{ConversionError, Family, Format};
 use serde::{Deserialize, Serialize};
 use std::io::{BufRead, BufReader};
+#[cfg(unix)]
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -9,24 +10,54 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use uuid::Uuid;
 
-/// Resolve a CLI binary across bundled app resources first (100% zero-setup DMG),
-/// then Homebrew prefixes and PATH so Peel works identically on fresh Macs and in Terminal.
+fn bin_filename(name: &str) -> String {
+    if cfg!(windows) && !name.ends_with(".exe") {
+        format!("{name}.exe")
+    } else {
+        name.to_string()
+    }
+}
+
+fn bin_is_runnable(path: &Path) -> bool {
+    if !path.is_file() {
+        return false;
+    }
+    Command::new(path)
+        .arg("-version")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok()
+}
+
+/// Resolve a CLI binary across bundled app resources first (self-contained DMG / Windows setup),
+/// verifying it can actually execute (so older macOS versions automatically fall back to system
+/// Homebrew binaries if bundled dylibs require a newer OS), then standard prefixes and PATH.
 pub fn find_bin(name: &str) -> PathBuf {
+    let fname = bin_filename(name);
     if let Ok(exe) = std::env::current_exe() {
-        if let Some(macos_dir) = exe.parent() {
-            let bundled = macos_dir.join("../Resources/vendor/bin").join(name);
-            if bundled.is_file() {
-                return bundled;
+        if let Some(exe_dir) = exe.parent() {
+            let candidates = [
+                exe_dir.join("../Resources/vendor/bin").join(&fname),
+                exe_dir.join("vendor/bin").join(&fname),
+                exe_dir.join(&fname),
+            ];
+            for bundled in candidates {
+                if bundled.is_file() && bin_is_runnable(&bundled) {
+                    return bundled;
+                }
             }
         }
     }
+    #[cfg(unix)]
     for prefix in ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"] {
-        let candidate = Path::new(prefix).join(name);
+        let candidate = Path::new(prefix).join(&fname);
         if candidate.is_file() {
             return candidate;
         }
     }
-    PathBuf::from(name)
+    PathBuf::from(fname)
 }
 
 /// Prevent filenames starting with `-` from being parsed as CLI flags.
@@ -121,10 +152,23 @@ impl ProcessRegistry {
 }
 
 fn kill_process_group(pgid: u32) {
-    let target = format!("-{pgid}");
-    let _ = Command::new("/bin/kill").arg("-TERM").arg(&target).status();
-    std::thread::sleep(std::time::Duration::from_millis(180));
-    let _ = Command::new("/bin/kill").arg("-KILL").arg(&target).status();
+    #[cfg(unix)]
+    {
+        let target = format!("-{pgid}");
+        let _ = Command::new("/bin/kill").arg("-TERM").arg(&target).status();
+        std::thread::sleep(std::time::Duration::from_millis(180));
+        let _ = Command::new("/bin/kill").arg("-KILL").arg(&target).status();
+    }
+    #[cfg(windows)]
+    {
+        let pid = pgid.to_string();
+        let _ = Command::new("taskkill")
+            .args(["/T", "/F", "/PID", &pid])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+    }
 }
 
 struct TempPathGuard(PathBuf);
@@ -870,8 +914,9 @@ where
 {
     cmd.stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .process_group(0);
+        .stderr(Stdio::piped());
+    #[cfg(unix)]
+    cmd.process_group(0);
 
     let mut child = cmd.spawn().map_err(|e| ConversionError::EngineFailed {
         engine: "ffmpeg",
@@ -1007,21 +1052,43 @@ fn convert_image_to_webp(
             .filter(|p| !p.as_os_str().is_empty())
             .unwrap_or_else(|| Path::new("."))
             .join(format!(".peel-tmp-stage-{}.png", Uuid::new_v4()));
-        let sips = Command::new("/usr/bin/sips")
-            .arg("-s").arg("format").arg("png")
-            .arg(safe_path_arg(src))
-            .arg("--out").arg(&stage_path)
-            .output()
-            .map_err(|e| ConversionError::EngineFailed {
-                engine: "macos-sips",
-                detail: format!("failed to stage PNG for cwebp: {e}"),
-            })?;
-        if !sips.status.success() {
-            let _ = std::fs::remove_file(&stage_path);
-            return Err(ConversionError::EngineFailed {
-                engine: "macos-sips",
-                detail: String::from_utf8_lossy(&sips.stderr).trim().to_string(),
-            });
+        #[cfg(target_os = "macos")]
+        {
+            let sips = Command::new("/usr/bin/sips")
+                .arg("-s").arg("format").arg("png")
+                .arg(safe_path_arg(src))
+                .arg("--out").arg(&stage_path)
+                .output()
+                .map_err(|e| ConversionError::EngineFailed {
+                    engine: "macos-sips",
+                    detail: format!("failed to stage PNG for cwebp: {e}"),
+                })?;
+            if !sips.status.success() {
+                let _ = std::fs::remove_file(&stage_path);
+                return Err(ConversionError::EngineFailed {
+                    engine: "macos-sips",
+                    detail: String::from_utf8_lossy(&sips.stderr).trim().to_string(),
+                });
+            }
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let ff = Command::new(find_bin("ffmpeg"))
+                .arg("-y").arg("-nostdin").arg("-hide_banner").arg("-loglevel").arg("error")
+                .arg("-i").arg(safe_path_arg(src))
+                .arg(&stage_path)
+                .output()
+                .map_err(|e| ConversionError::EngineFailed {
+                    engine: "ffmpeg",
+                    detail: format!("failed to stage PNG for cwebp: {e}"),
+                })?;
+            if !ff.status.success() {
+                let _ = std::fs::remove_file(&stage_path);
+                return Err(ConversionError::EngineFailed {
+                    engine: "ffmpeg",
+                    detail: String::from_utf8_lossy(&ff.stderr).trim().to_string(),
+                });
+            }
         }
         cwebp_input = stage_path.clone();
         _stage_guard = Some(TempPathGuard(stage_path));
