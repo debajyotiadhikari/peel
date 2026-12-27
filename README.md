@@ -25,7 +25,7 @@
 </p>
 
 <p align="center">
-  <a href="https://debajyotiadhikari.github.io/peel/assets/peel-keynote.mp4"><img src="docs/assets/badges/btn-film.svg" height="40" alt="Watch 45s Launch Film (Sound On)" /></a>
+  <a href="https://debajyotiadhikari.github.io/peel/assets/peel-award-4k.mp4"><img src="docs/assets/badges/btn-film.svg" height="40" alt="Watch 45s 4K Launch Film (Sound On)" /></a>
 </p>
 
 <p align="center">
