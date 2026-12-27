@@ -563,14 +563,14 @@
           Peel lives quietly in your Mac's menu bar until you need it. Right-click a file or press <strong>⌃⌥Space</strong>, pick a glass petal, and you're done in a second. No websites, no uploads, no subscriptions.
         </p>
         <div class="hero-actions">
-          <a class="btn btn-primary" href="https://github.com/debajyotiadhikari/peel/releases/download/v2.4.2/Peel-2.4.2-arm64.dmg">Download for Mac (.dmg)</a>
+          <a class="btn btn-primary" href="#download">Download for macOS &amp; Windows</a>
           <a class="btn btn-secondary" href="https://github.com/debajyotiadhikari/peel">View on GitHub</a>
         </div>
         <div class="hero-meta">
           <span>v2.4.2</span>
-          <span>Apple Silicon · macOS 13+</span>
+          <span>macOS 13+ (Apple Silicon)</span>
+          <span>Windows 10/11 (x64)</span>
           <span>MIT License</span>
-          <span>Everything bundled inside (33 MB)</span>
         </div>
 
         <div class="hero-frame">
@@ -793,18 +793,42 @@
     <section id="download">
       <div class="container">
         <div class="install-card">
-          <span class="eyebrow" style="color:#FF8C5A;">Ready in 10 Seconds</span>
+          <span class="eyebrow" style="color:#FF8C5A;">macOS &amp; Windows</span>
           <h2 style="color:#fff;">Download Peel v2.4.2</h2>
-          <p>Use the one-line installer below to skip macOS Gatekeeper prompts, or grab the DMG directly. All media engines are bundled inside — no Homebrew required.</p>
-          <div class="hero-actions" style="margin-bottom:0;">
-            <a class="btn btn-primary" href="https://github.com/debajyotiadhikari/peel/releases/download/v2.4.2/Peel-2.4.2-arm64.dmg">Download DMG (32 MB)</a>
-            <a class="btn btn-secondary" style="background:rgba(255,255,255,0.1);color:#fff;border-color:rgba(255,255,255,0.2);" href="https://github.com/debajyotiadhikari/peel/releases/download/v2.4.2/Peel-2.4.2-arm64.zip">Download ZIP (26 MB)</a>
+          <p>Pick your system below. Every media tool is bundled inside — no separate Python, Winget, or Homebrew setup needed on modern systems.</p>
+
+          <div class="grid-2" style="text-align:left;margin-top:30px;gap:20px;">
+            <div style="background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.12);border-radius:18px;padding:24px;">
+              <h3 style="color:#fff;margin-bottom:6px;">macOS (Apple Silicon · macOS 13+)</h3>
+              <p style="font-size:13.5px;margin:0 0 16px;color:rgba(246,245,242,0.72);">Includes the full Liquid Glass radial wheel, Float Shelf, Shrink Sheet, and CLI.</p>
+              <div style="font-size:12px;font-weight:700;color:#FF8C5A;text-transform:uppercase;letter-spacing:0.06em;margin-bottom:6px;">1. Terminal (easiest — no Gatekeeper prompt)</div>
+              <div class="cmd-box" style="margin:0 0 16px;max-width:none;">
+                <code id="install-cmd">curl -fsSL https://raw.githubusercontent.com/debajyotiadhikari/peel/main/install.sh | bash</code>
+                <button class="copy-btn" data-copy="install-cmd">Copy</button>
+              </div>
+              <div style="font-size:12px;font-weight:700;color:rgba(246,245,242,0.65);text-transform:uppercase;letter-spacing:0.06em;margin-bottom:8px;">2. Direct download</div>
+              <div style="display:flex;flex-wrap:wrap;gap:10px;">
+                <a class="btn btn-primary btn-sm" href="https://github.com/debajyotiadhikari/peel/releases/download/v2.4.2/Peel-2.4.2-arm64.dmg">Download .dmg (32 MB)</a>
+                <a class="btn btn-secondary btn-sm" style="background:rgba(255,255,255,0.1);color:#fff;border-color:rgba(255,255,255,0.2);" href="https://github.com/debajyotiadhikari/peel/releases/download/v2.4.2/Peel-2.4.2-arm64.zip">.zip (26 MB)</a>
+              </div>
+              <p class="install-note" style="margin:12px 0 0;font-size:12px;">No Homebrew needed on macOS 27+. On older macOS (13–26), the terminal script handles compatible tools automatically. Browser downloads show Open Anyway once in System Settings → Privacy &amp; Security.</p>
+            </div>
+
+            <div style="background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.12);border-radius:18px;padding:24px;">
+              <h3 style="color:#fff;margin-bottom:6px;">Windows (10 / 11 · x64)</h3>
+              <p style="font-size:13.5px;margin:0 0 16px;color:rgba(246,245,242,0.72);">Includes the full <code>peel.exe</code> engine, bundled FFmpeg/WebP, and File Explorer <strong>Send to → Peel</strong>. Radial wheel UI is currently macOS-only.</p>
+              <div style="font-size:12px;font-weight:700;color:#FF8C5A;text-transform:uppercase;letter-spacing:0.06em;margin-bottom:8px;">1. Single .exe installer (easiest — no admin needed)</div>
+              <div style="margin-bottom:16px;">
+                <a class="btn btn-primary btn-sm" href="https://github.com/debajyotiadhikari/peel/releases/download/v2.4.2/Peel-Setup-2.4.2-x64.exe">Download Peel-Setup.exe</a>
+              </div>
+              <div style="font-size:12px;font-weight:700;color:rgba(246,245,242,0.65);text-transform:uppercase;letter-spacing:0.06em;margin-bottom:6px;">2. PowerShell (download &amp; run)</div>
+              <div class="cmd-box" style="margin:0;max-width:none;">
+                <code id="win-cmd">Invoke-WebRequest -Uri "https://github.com/debajyotiadhikari/peel/releases/download/v2.4.2/Peel-Setup-2.4.2-x64.exe" -OutFile "$env:TEMP\Peel-Setup.exe"; Start-Process "$env:TEMP\Peel-Setup.exe"</code>
+                <button class="copy-btn" data-copy="win-cmd">Copy</button>
+              </div>
+              <p class="install-note" style="margin:12px 0 0;font-size:12px;">Installs per-user with a normal uninstaller in Settings → Apps. SmartScreen may show More info → Run anyway on first launch while unsigned.</p>
+            </div>
           </div>
-          <div class="cmd-box">
-            <code id="install-cmd">curl -fsSL https://raw.githubusercontent.com/debajyotiadhikari/peel/main/install.sh | bash</code>
-            <button class="copy-btn" id="copy-btn">Copy</button>
-          </div>
-          <p class="install-note">Apple Silicon (M1–M4), macOS 13+. On first launch from a browser download, open System Settings → Privacy &amp; Security → Open Anyway if macOS asks.</p>
         </div>
       </div>
     </section>
@@ -1081,14 +1105,17 @@
       });
     });
 
-    document.getElementById("copy-btn").addEventListener("click", async () => {
-      const cmd = document.getElementById("install-cmd").textContent;
-      try {
-        await navigator.clipboard.writeText(cmd);
-        const btn = document.getElementById("copy-btn");
-        btn.textContent = "Copied!";
-        setTimeout(() => btn.textContent = "Copy", 1800);
-      } catch (_) {}
+    document.querySelectorAll(".copy-btn").forEach(btn => {
+      btn.addEventListener("click", async () => {
+        const target = document.getElementById(btn.dataset.copy);
+        if (!target) return;
+        try {
+          await navigator.clipboard.writeText(target.textContent);
+          const orig = btn.textContent;
+          btn.textContent = "Copied!";
+          setTimeout(() => btn.textContent = orig, 1800);
+        } catch (_) {}
+      });
     });
 
     renderWheel();

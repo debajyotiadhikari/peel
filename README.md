@@ -5,14 +5,16 @@
   <p>A fast, private file converter &amp; utility wheel that lives quietly in your menu bar.<br />No websites. No uploading. No subscriptions. 100% free &amp; offline.</p>
 
   <p>
-    <a href="https://github.com/debajyotiadhikari/peel/releases/download/v2.4.2/Peel-2.4.2-arm64.dmg"><img src="https://img.shields.io/badge/Download-Peel%20v2.4.2%20(.dmg)-FF5E1A?style=for-the-badge&logo=apple&logoColor=white" alt="Download Peel v2.4.2" /></a>
-    <a href="https://debajyotiadhikari.github.io/peel/"><img src="https://img.shields.io/badge/Visit-Product%20Website-141413?style=for-the-badge" alt="Visit Peel Website" /></a>
+    <a href="https://github.com/debajyotiadhikari/peel/releases/download/v2.4.2/Peel-2.4.2-arm64.dmg"><img src="https://img.shields.io/badge/macOS-Download%20.dmg-FF5E1A?style=for-the-badge&logo=apple&logoColor=white" alt="Download Peel for macOS" /></a>
+    <a href="https://github.com/debajyotiadhikari/peel/releases/download/v2.4.2/Peel-Setup-2.4.2-x64.exe"><img src="https://img.shields.io/badge/Windows-Download%20.exe-0078D4?style=for-the-badge&logo=windows&logoColor=white" alt="Download Peel for Windows" /></a>
+    <a href="https://debajyotiadhikari.github.io/peel/"><img src="https://img.shields.io/badge/Visit-Website-141413?style=for-the-badge" alt="Visit Peel Website" /></a>
   </p>
 
   <p>
     <a href="https://github.com/debajyotiadhikari/peel/releases/latest"><img src="https://img.shields.io/github/v/release/debajyotiadhikari/peel?style=flat-square&color=FF5E1A&label=release" alt="Latest Release" /></a>
     <a href="https://github.com/debajyotiadhikari/peel/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/debajyotiadhikari/peel/ci.yml?style=flat-square&label=CI" alt="CI" /></a>
     <img src="https://img.shields.io/badge/macOS-13%2B%20Apple%20Silicon-111111?style=flat-square&logo=apple" alt="macOS Apple Silicon" />
+    <img src="https://img.shields.io/badge/Windows-10%2F11%20x64-0078D4?style=flat-square&logo=windows&logoColor=white" alt="Windows 10/11" />
     <img src="https://img.shields.io/badge/built%20with-Swift%20%2B%20Rust-FF5E1A?style=for-the-badge&logo=swift&logoColor=white" alt="Swift + Rust" />
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-30D158?style=flat-square" alt="MIT License" /></a>
     <a href="https://www.linkedin.com/in/debajyotiadhikari/"><img src="https://img.shields.io/badge/connect-LinkedIn-0A66C2?style=flat-square&logo=linkedin&logoColor=white" alt="Connect on LinkedIn" /></a>
@@ -126,23 +128,41 @@ Turning an iPhone `.heic` photo into a `.jpg`, shrinking a huge video for WhatsA
 
 ---
 
-## Install in 10 Seconds
+## Install Peel
 
-### Option 1: One-Line Terminal Installer (Easiest — No Security Warnings!)
+### macOS (Apple Silicon, macOS 13+)
+
+**1. Terminal (easiest — skips Gatekeeper prompt)**
 ```bash
 curl -fsSL https://raw.githubusercontent.com/debajyotiadhikari/peel/main/install.sh | bash
 ```
-- **Do you need Homebrew?** **No** on macOS 27+ (everything is bundled inside `Peel.app`). On older macOS (13–26), the installer checks if the bundled media tools run and automatically installs compatible ones via Homebrew if needed.
-- Downloads the latest release, verifies the SHA-256 checksum, installs `/Applications/Peel.app`, clears macOS's browser quarantine flag so it opens immediately with **no *"Privacy & Security → Open Anyway"* steps**, and links the `peel` CLI.
+- **Need Homebrew?** No on macOS 27+ (everything is bundled inside `Peel.app`). On older macOS (13–26), the script checks if bundled media tools run and installs compatible ones via Homebrew only if needed.
+- Verifies SHA-256, installs `/Applications/Peel.app`, clears the browser quarantine flag, and links the `peel` CLI.
 
-### Option 2: Download the Single `.dmg`
-- Download **[Peel-2.4.2-arm64.dmg](https://github.com/debajyotiadhikari/peel/releases/download/v2.4.2/Peel-2.4.2-arm64.dmg)** (32 MB) and drag Peel to Applications.
-- **`ffmpeg`, `ffprobe`, `cwebp`, and `exiftool` are all bundled inside.** No Homebrew required on macOS 27+.
-- Also available as **[Peel-2.4.2-arm64.zip](https://github.com/debajyotiadhikari/peel/releases/download/v2.4.2/Peel-2.4.2-arm64.zip)** (26 MB) or standalone CLI on **[GitHub Releases](https://github.com/debajyotiadhikari/peel/releases/latest)**.
-- *Why macOS warns on browser downloads:* Peel is ad-hoc signed rather than Apple-notarized (no paid Apple Developer ID yet). On a browser download, open **System Settings → Privacy & Security → Open Anyway**, or use **Option 1** above to skip the prompt cleanly.
-- *Compatibility:* `PeelApp` and `peel-native` target **macOS 13.0+**, and Peel automatically falls back to system `/opt/homebrew/bin` tools if bundled libraries require a newer macOS version.
+**2. Direct `.dmg` download**
+- Download **[Peel-2.4.2-arm64.dmg](https://github.com/debajyotiadhikari/peel/releases/download/v2.4.2/Peel-2.4.2-arm64.dmg)** (32 MB) and drag Peel into Applications.
+- Also available as **[Peel-2.4.2-arm64.zip](https://github.com/debajyotiadhikari/peel/releases/download/v2.4.2/Peel-2.4.2-arm64.zip)** (26 MB).
+- Because Peel is ad-hoc signed (not Apple-notarized yet), a browser download asks you to open **System Settings → Privacy & Security → Open Anyway** on first launch. Use the terminal command above if you want to skip that step.
 
-### Option 3: Build from Source
+---
+
+### Windows (10 / 11, x64)
+
+> The current Windows build includes the full `peel.exe` engine (convert, shrink, trim, speed, mute, snapshot, normalize, waveform, subtitles, archives, SVG, PSD, Markdown, CSV/TSV), bundled `ffmpeg.exe` / `ffprobe.exe` / `cwebp.exe`, and File Explorer **Send to → Peel**. The floating radial wheel UI is currently macOS-only.
+
+**1. Single `.exe` installer (easiest — no admin password)**
+- Download **[Peel-Setup-2.4.2-x64.exe](https://github.com/debajyotiadhikari/peel/releases/download/v2.4.2/Peel-Setup-2.4.2-x64.exe)** and run it (Next → Install → Finish).
+- Installs per-user into `%LOCALAPPDATA%\Peel`, adds **Send to → Peel** in File Explorer, optionally adds `peel` to your user `PATH`, and registers a standard uninstaller in Settings → Apps.
+- Because it isn't code-signed yet, Windows SmartScreen may show **More info → Run anyway** on first launch.
+
+**2. PowerShell (download & run latest installer)**
+```powershell
+Invoke-WebRequest -Uri "https://github.com/debajyotiadhikari/peel/releases/download/v2.4.2/Peel-Setup-2.4.2-x64.exe" -OutFile "$env:TEMP\Peel-Setup.exe"; Start-Process "$env:TEMP\Peel-Setup.exe"
+```
+
+---
+
+### Build from Source (macOS)
 ```bash
 git clone https://github.com/debajyotiadhikari/peel.git
 cd peel
@@ -151,10 +171,11 @@ brew install rust ffmpeg webp exiftool
 open build/Peel.app
 ```
 
-### Uninstall
+### Uninstall (macOS)
 ```bash
 curl -fsSL https://raw.githubusercontent.com/debajyotiadhikari/peel/main/install.sh | bash -s -- --uninstall
 ```
+*(On Windows, uninstall Peel normally from **Settings → Apps**.)*
 
 ---
 
