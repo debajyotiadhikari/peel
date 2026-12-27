@@ -26,6 +26,10 @@
 </p>
 
 <p align="center">
+  <a href="https://debajyotiadhikari.github.io/peel/assets/peel-keynote.mp4"><img src="https://img.shields.io/badge/Watch%2045s%20Launch%20Film-Sound%20On-FF5E1A?style=for-the-badge" alt="Watch Peel 45-second launch film" /></a>
+</p>
+
+<p align="center">
   <img src="docs/assets/hero-showcase.png" alt="Peel — Liquid Glass Convert, Tools, and Actions Wheels" width="100%" />
 </p>
 
