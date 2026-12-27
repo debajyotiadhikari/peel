@@ -26,6 +26,10 @@
 </p>
 
 <p align="center">
+  <strong><a href="https://debajyotiadhikari.github.io/peel/assets/peel-demo.mp4">▶ Watch the 20-second Peel walkthrough video (1.6 MB MP4)</a></strong>
+</p>
+
+<p align="center">
   <img src="docs/assets/hero-showcase.png" alt="Peel — Liquid Glass Convert, Tools, and Actions Wheels" width="100%" />
 </p>
 
