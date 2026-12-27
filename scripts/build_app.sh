@@ -17,8 +17,8 @@ if [ ! -f "$BUILD/AppIcon.icns" ]; then
   swift "$ROOT/scripts/generate_icon.swift" "$BUILD/AppIcon.icns"
 fi
 
-echo "==> 3/5 Compiling peel-native helper (ImageIO / CoreGraphics / PDFKit / Vision)..."
-swiftc -O \
+echo "==> 3/5 Compiling peel-native helper (macOS 13.0+ — ImageIO / CoreGraphics / PDFKit / Vision)..."
+swiftc -O -target arm64-apple-macos13.0 \
   -framework AppKit \
   -framework CoreGraphics \
   -framework CoreImage \
@@ -29,7 +29,7 @@ swiftc -O \
   "$ROOT/macos-ui/peel-native.swift" \
   -o "$BUILD/peel-native"
 
-echo "==> 4/5 Compiling Peel.app v2.4.1..."
+echo "==> 4/5 Compiling Peel.app v2.4.2 (macOS 13.0+)..."
 rm -rf "$APP_DIR"
 mkdir -p "$MACOS" "$RESOURCES"
 cp "$ROOT/target/release/peel" "$MACOS/peel"
@@ -37,7 +37,7 @@ cp "$BUILD/peel-native" "$MACOS/peel-native"
 cp "$BUILD/AppIcon.icns" "$RESOURCES/AppIcon.icns"
 chmod +x "$MACOS/peel" "$MACOS/peel-native"
 
-swiftc -O \
+swiftc -O -target arm64-apple-macos13.0 \
   -framework AppKit \
   -framework ApplicationServices \
   -framework Carbon \
@@ -74,7 +74,7 @@ cat > "$CONTENTS/Info.plist" <<'EOF'
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>2.4.1</string>
+    <string>2.4.2</string>
     <key>CFBundleVersion</key>
     <string>240</string>
     <key>LSMinimumSystemVersion</key>

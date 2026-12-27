@@ -41,21 +41,6 @@ if [ "$(uname -m)" != "arm64" ]; then
   exit 1
 fi
 
-if command -v brew >/dev/null 2>&1; then
-  MISSING=()
-  command -v ffmpeg   >/dev/null 2>&1 || MISSING+=(ffmpeg)
-  command -v cwebp    >/dev/null 2>&1 || MISSING+=(webp)
-  command -v exiftool >/dev/null 2>&1 || MISSING+=(exiftool)
-  if [ ${#MISSING[@]} -gt 0 ]; then
-    echo "==> Installing missing dependencies via Homebrew: ${MISSING[*]}"
-    brew install "${MISSING[@]}"
-  else
-    echo "==> Runtime dependencies OK (ffmpeg, webp, exiftool)."
-  fi
-else
-  echo "Warning: Homebrew not found. Install ffmpeg, webp, and exiftool for full codec support." >&2
-fi
-
 TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TMP_DIR"' EXIT
 

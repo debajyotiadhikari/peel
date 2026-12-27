@@ -5,7 +5,7 @@
   <p>A fast, private file converter &amp; utility wheel that lives quietly in your menu bar.<br />No websites. No uploading. No subscriptions. 100% free &amp; offline.</p>
 
   <p>
-    <a href="https://github.com/debajyotiadhikari/peel/releases/download/v2.4.1/Peel-2.4.1-arm64.dmg"><img src="https://img.shields.io/badge/Download-Peel%20v2.4.1%20(.dmg)-FF5E1A?style=for-the-badge&logo=apple&logoColor=white" alt="Download Peel v2.4.1" /></a>
+    <a href="https://github.com/debajyotiadhikari/peel/releases/download/v2.4.2/Peel-2.4.2-arm64.dmg"><img src="https://img.shields.io/badge/Download-Peel%20v2.4.2%20(.dmg)-FF5E1A?style=for-the-badge&logo=apple&logoColor=white" alt="Download Peel v2.4.2" /></a>
     <a href="https://debajyotiadhikari.github.io/peel/"><img src="https://img.shields.io/badge/Visit-Product%20Website-141413?style=for-the-badge" alt="Visit Peel Website" /></a>
   </p>
 
@@ -128,16 +128,18 @@ Turning an iPhone `.heic` photo into a `.jpg`, shrinking a huge video for WhatsA
 
 ## Install in 10 Seconds
 
-### Option 1: Download the DMG (Recommended — Nothing Else to Install)
-- Download **[Peel-2.4.1-arm64.dmg](https://github.com/debajyotiadhikari/peel/releases/download/v2.4.1/Peel-2.4.1-arm64.dmg)** (33 MB) and drag Peel to Applications.
-- **`ffmpeg`, `ffprobe`, `cwebp`, and `exiftool` are all bundled inside.** No Homebrew, no Terminal setup needed on a brand-new Apple Silicon Mac.
-- Also available as **[Peel-2.4.1-arm64.zip](https://github.com/debajyotiadhikari/peel/releases/download/v2.4.1/Peel-2.4.1-arm64.zip)** (26 MB) or standalone CLI on **[GitHub Releases](https://github.com/debajyotiadhikari/peel/releases/latest)**.
-- *First launch note:* Peel is ad-hoc signed. If macOS warns on a browser download, open **System Settings → Privacy & Security → Open Anyway**, or use Option 2 below.
-
-### Option 2: One-Line Terminal Installer
+### Option 1: One-Line Terminal Installer (Recommended — Zero Gatekeeper Prompt!)
 ```bash
 curl -fsSL https://raw.githubusercontent.com/debajyotiadhikari/peel/main/install.sh | bash
 ```
+Downloads the latest release, verifies the SHA-256 checksum, installs `/Applications/Peel.app`, clears macOS's browser quarantine flag so it opens immediately with no *"Privacy & Security → Open Anyway"* steps, and links the `peel` CLI. No Homebrew needed.
+
+### Option 2: Download the DMG
+- Download **[Peel-2.4.2-arm64.dmg](https://github.com/debajyotiadhikari/peel/releases/download/v2.4.2/Peel-2.4.2-arm64.dmg)** (32 MB) and drag Peel to Applications.
+- **`ffmpeg`, `ffprobe`, `cwebp`, and `exiftool` are all bundled inside.** No Homebrew required.
+- Also available as **[Peel-2.4.2-arm64.zip](https://github.com/debajyotiadhikari/peel/releases/download/v2.4.2/Peel-2.4.2-arm64.zip)** (26 MB) or standalone CLI on **[GitHub Releases](https://github.com/debajyotiadhikari/peel/releases/latest)**.
+- *Why macOS warns on browser downloads:* Peel is ad-hoc signed rather than Apple-notarized (no paid Apple Developer ID yet). On a browser download, open **System Settings → Privacy & Security → Open Anyway**, or use Option 1 above to skip the prompt cleanly.
+- *Compatibility note:* `PeelApp` and `peel-native` now target **macOS 13.0+**. Note that the bundled media libraries (`ffmpeg`/`ffprobe`/`cwebp`) in local builds inherit the host Homebrew macOS version (`27.x`); older macOS versions may need Homebrew `ffmpeg`/`webp` or a build produced on an older macOS runner.
 
 ### Option 3: Build from Source
 ```bash
