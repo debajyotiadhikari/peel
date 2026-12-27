@@ -34,13 +34,14 @@ Name: "addpath"; Description: "Add Peel CLI to your user PATH"; Flags: checkedon
 
 [Files]
 Source: "..\..\target\release\peel.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "peel-sendto.cmd"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\dist-windows\vendor\bin\*"; DestDir: "{app}\vendor\bin"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\..\THIRD_PARTY_LICENSES.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{userprograms}\Peel CLI"; Filename: "{app}\peel.exe"; Parameters: "doctor"
-Name: "{usersendto}\Peel"; Filename: "{app}\peel.exe"; Parameters: "convert"; Tasks: sendto
+Name: "{usersendto}\Peel"; Filename: "{app}\peel-sendto.cmd"; Tasks: sendto
 
 [Registry]
 ; Add {app} to current user's PATH cleanly when selected
