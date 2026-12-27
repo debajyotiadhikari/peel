@@ -1,8 +1,8 @@
 <div align="center">
   <img src="docs/assets/icon.png" width="132" height="132" alt="Peel App Icon" />
   <h1>Peel</h1>
-  <p><strong>Convert, shrink &amp; tidy any file on Mac — right where you work.</strong></p>
-  <p>A fast, private file converter &amp; utility wheel that lives quietly in your menu bar.<br />No websites. No uploading. No subscriptions. 100% free &amp; offline.</p>
+  <p><strong>Convert, shrink &amp; tidy any file on macOS &amp; Windows — right where you work.</strong></p>
+  <p>A fast, private file converter &amp; utility toolkit — Liquid Glass wheel on macOS, Explorer <em>Send to</em> &amp; CLI on Windows.<br />No websites. No uploading. No subscriptions. 100% free &amp; offline.</p>
 
   <p>
     <a href="https://github.com/debajyotiadhikari/peel/releases/download/v2.4.2/Peel-2.4.2-arm64.dmg"><img src="docs/assets/badges/btn-macos.svg" height="40" alt="Download Peel for macOS (.dmg)" /></a>&nbsp;
@@ -38,7 +38,7 @@
 
 Turning an iPhone `.heic` photo into a `.jpg`, shrinking a huge video for WhatsApp, trimming a quick clip, or locking a PDF usually means opening a shady website, uploading your private files, dodging pop-ups, and waiting for a download.
 
-**Peel replaces all of that.** It sits quietly in your Mac's menu bar (`0%` idle CPU, zero clutter). Whenever you need to convert, shrink, or edit a file, a **Liquid Glass wheel** pops open right at your cursor — hover a petal, click or drop, and you're done in a second. **Your files never leave your Mac.**
+**Peel replaces all of that.** On **macOS**, it sits quietly in your menu bar (`0%` idle CPU, zero clutter) and pops a **Liquid Glass wheel** right at your cursor. On **Windows (10/11)**, it integrates into File Explorer (**Right-click → Send to → Peel**) plus the full `peel.exe` CLI. Hover a petal or pick a format, and you're done in a second. **Your files never leave your computer.**
 
 ---
 
@@ -55,6 +55,7 @@ Turning an iPhone `.heic` photo into a `.jpg`, shrinking a huge video for WhatsA
 | Way to Open Peel | How | Needs Permission? |
 |---|---|---|
 | **Right-Click in Finder** | Right-click any file → **Quick Actions / Services** → *Peel: Convert…*, *Compress Copy*, *Strip Metadata*, or *Pack ZIP* | None |
+| **Right-Click on Windows** | Right-click any file in Explorer → **Send to → Peel** (or run `peel.exe` in PowerShell/CMD) | None |
 | **Keyboard Shortcut (`⌃⌥Space`)** | Select file(s) in Finder and press **`⌃⌥Space`** (press again or **`Esc`** to hide) | Finder Automation |
 | **Hold Key + Drag** | Hold **`Shift`** (Convert), **`Cmd`** (Tools), or **`Ctrl`** (Actions) while dragging any file | Accessibility |
 | **Menu Bar Icon** | Click the Peel icon to open **Show Drop Wheel** (click **"Drop files"** inside to browse), or drag files straight onto the icon | None |
@@ -83,7 +84,7 @@ Turning an iPhone `.heic` photo into a `.jpg`, shrinking a huge video for WhatsA
 
 ---
 
-## Everything Included in v2.4.1
+## Everything Included in v2.4.2
 
 <p align="center">
   <img src="docs/assets/peel-toolkit-cards.jpg" alt="Shrink Video, PDF Toolkit, and Audio and Image cards" width="100%" />
@@ -247,7 +248,7 @@ Yes — 100% free, open source (MIT license), zero watermarks, zero accounts, ze
 
 <details>
 <summary><strong>Do my files ever get uploaded anywhere?</strong></summary>
-Never. Every conversion runs locally on your Mac using Rust, Apple's built-in frameworks, and bundled open-source tools (`ffmpeg`, `webp`, `exiftool`). Peel works identically offline.
+Never. Every conversion runs locally on your computer using Rust, native OS frameworks, and bundled open-source tools (`ffmpeg`, `webp`, `exiftool`). Peel works identically offline on both macOS and Windows.
 </details>
 
 <details>
