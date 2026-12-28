@@ -31,7 +31,7 @@ jobs:
           $csc = "C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
           & $csc /nologo /target:winexe /optimize+ /platform:x64 `
             /out:"dist-windows\PeelApp.exe" `
-            /r:System.Windows.Forms.dll /r:System.Drawing.dll `
+            /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:Microsoft.CSharp.dll `
             "packaging\windows\PeelApp.cs"
           if ($LASTEXITCODE -ne 0) { throw "csc.exe failed with exit code $LASTEXITCODE" }
           Get-Item "dist-windows\PeelApp.exe" | Select-Object Name, Length

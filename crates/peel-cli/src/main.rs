@@ -649,7 +649,7 @@ where
 
     match plan.engine {
         Engine::Ffmpeg => engine_ffmpeg::convert_with_progress(&plan, src, tmp.temp_path(), registry, &mut on_progress)?,
-        Engine::MacosNative => engine_macos::convert(&plan, src, tmp.temp_path())?,
+        Engine::MacosNative => run_native_or_ffmpeg(&plan, src, tmp.temp_path())?,
         Engine::PureRust => engine_pure::convert(&plan, src, tmp.temp_path())?,
     }
 
@@ -691,7 +691,7 @@ where
 
     match plan.engine {
         Engine::Ffmpeg => engine_ffmpeg::convert_with_progress(&plan, src, tmp.temp_path(), registry, &mut on_progress)?,
-        Engine::MacosNative => engine_macos::convert(&plan, src, tmp.temp_path())?,
+        Engine::MacosNative => run_native_or_ffmpeg(&plan, src, tmp.temp_path())?,
         Engine::PureRust => bail!("compression not supported for {:?}", info.format),
     }
 
@@ -767,7 +767,7 @@ where
             let plan = matrix::compression_plan(info.format, preset)?;
             match plan.engine {
                 Engine::Ffmpeg => engine_ffmpeg::convert_with_progress(&plan, src, tmp.temp_path(), registry, &mut on_progress)?,
-                Engine::MacosNative => engine_macos::convert(&plan, src, tmp.temp_path())?,
+                Engine::MacosNative => run_native_or_ffmpeg(&plan, src, tmp.temp_path())?,
                 Engine::PureRust => bail!("target shrink not supported for {:?}", info.format),
             }
             plan.engine
@@ -797,13 +797,68 @@ where
     ))
 }
 
+fn run_native_or_ffmpeg(plan: &core_engine::matrix::ConversionPlan, src: &Path, dst: &Path) -> Result<(), ConversionError> {
+    #[cfg(target_os = "macos")]
+    {
+        return engine_macos::convert(plan, src, dst);
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        use core_engine::Family;
+        if !matches!(plan.to.family(), Family::Image) {
+            return Err(ConversionError::EngineFailed {
+                engine: "peel-windows",
+                detail: format!("{:?} conversion requires macOS native frameworks (not yet available on Windows)", plan.to),
+            });
+        }
+        let mut cmd = Command::new(engine_ffmpeg::find_bin("ffmpeg"));
+        cmd.arg("-y").arg("-v").arg("error").arg("-i").arg(engine_ffmpeg::safe_path_arg(src));
+        match plan.to {
+            Format::Jpg => {
+                let q = match plan.preset {
+                    QualityPreset::Max => "2",
+                    QualityPreset::Balanced => "4",
+                    QualityPreset::Compact => "9",
+                    QualityPreset::Tiny => "18",
+                };
+                cmd.args(["-q:v", q]);
+            }
+            Format::Webp => {
+                let q = match plan.preset {
+                    QualityPreset::Max => "92",
+                    QualityPreset::Balanced => "82",
+                    QualityPreset::Compact => "64",
+                    QualityPreset::Tiny => "42",
+                };
+                cmd.args(["-c:v", "libwebp", "-q:v", q]);
+            }
+            Format::Png => {
+                cmd.args(["-compression_level", "6"]);
+            }
+            _ => {}
+        }
+        cmd.arg(dst);
+        let out = cmd.output().map_err(|e| ConversionError::EngineFailed {
+            engine: "ffmpeg",
+            detail: format!("failed to launch ffmpeg: {e}"),
+        })?;
+        if !out.status.success() {
+            return Err(ConversionError::EngineFailed {
+                engine: "ffmpeg",
+                detail: String::from_utf8_lossy(&out.stderr).trim().to_string(),
+            });
+        }
+        Ok(())
+    }
+}
+
 fn run_strip_metadata(src: &Path) -> Result<PathBuf> {
     let info = probe_file(src)?;
     let stem = core_engine::atomic::clean_stem(src);
     let synthetic = src.with_file_name(format!("{stem}-clean.{}", info.format.ext()));
     let tmp = AtomicTempFile::new(&synthetic, info.format, src.parent())?;
 
-    let out = Command::new(engine_ffmpeg::find_bin("exiftool"))
+    let exif_attempt = Command::new(engine_ffmpeg::find_bin("exiftool"))
         .arg("-all=")
         .arg("-TagsFromFile")
         .arg("@")
@@ -812,15 +867,50 @@ fn run_strip_metadata(src: &Path) -> Result<PathBuf> {
         .arg("-o")
         .arg(tmp.temp_path())
         .arg(engine_ffmpeg::safe_path_arg(src))
-        .output()
-        .context("failed to launch exiftool")?;
+        .output();
 
-    if !out.status.success() {
-        return Err(ConversionError::EngineFailed {
-            engine: "exiftool",
-            detail: String::from_utf8_lossy(&out.stderr).trim().to_string(),
+    let used_exif = match exif_attempt {
+        Ok(out) if out.status.success() => true,
+        _ => false,
+    };
+
+    if !used_exif {
+        // Portable fallback (used on Windows when exiftool is not installed): strip tags via bundled ffmpeg
+        let out = Command::new(engine_ffmpeg::find_bin("ffmpeg"))
+            .arg("-y")
+            .arg("-v")
+            .arg("error")
+            .arg("-i")
+            .arg(engine_ffmpeg::safe_path_arg(src))
+            .arg("-map_metadata")
+            .arg("-1")
+            .arg("-c")
+            .arg("copy")
+            .arg(tmp.temp_path())
+            .output()
+            .context("failed to strip metadata via ffmpeg (exiftool not installed)")?;
+
+        if !out.status.success() {
+            // Some image formats (e.g. PNG/WebP) reject stream copy with -map_metadata -1; re-encode cleanly
+            let out2 = Command::new(engine_ffmpeg::find_bin("ffmpeg"))
+                .arg("-y")
+                .arg("-v")
+                .arg("error")
+                .arg("-i")
+                .arg(engine_ffmpeg::safe_path_arg(src))
+                .arg("-map_metadata")
+                .arg("-1")
+                .arg(tmp.temp_path())
+                .output()
+                .context("failed to strip metadata via ffmpeg")?;
+            if !out2.status.success() {
+                return Err(ConversionError::EngineFailed {
+                    engine: "ffmpeg",
+                    detail: String::from_utf8_lossy(&out2.stderr).trim().to_string(),
+                }
+                .into());
+            }
         }
-        .into());
     }
 
     verify_output(tmp.temp_path(), info.format)?;
