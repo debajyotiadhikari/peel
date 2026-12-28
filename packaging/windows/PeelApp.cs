@@ -353,6 +353,8 @@ namespace PeelWindows
             bool isArc = (ext == "zip" || ext == "tar" || ext == "gz" || ext == "tgz");
             bool isMd = (ext == "md" || ext == "markdown");
             bool isTable = (ext == "csv" || ext == "tsv");
+            bool isPdf = (ext == "pdf");
+            bool isDocx = (ext == "docx");
 
             if (_mode == 1)
             {
@@ -360,7 +362,8 @@ namespace PeelWindows
                 {
                     _actions.Add(new PetalAction("SHRINK 50%", "half size", "compress \"{0}\" --target-pct 50"));
                     _actions.Add(new PetalAction("10 MB", "target size", "compress \"{0}\" --target-bytes 10485760"));
-                    _actions.Add(new PetalAction("2 MB", "target size", "compress \"{0}\" --target-bytes 2097152"));
+                    _actions.Add(new PetalAction("TRIM", "cut clip", "__TRIM__"));
+                    _actions.Add(new PetalAction("SPEED", "0.5x–2x", "__SPEED__"));
                     _actions.Add(new PetalAction("MUTE", "drop audio", "mute \"{0}\""));
                     _actions.Add(new PetalAction("SNAP", "PNG frame", "snapshot \"{0}\""));
                     _actions.Add(new PetalAction("CLEAN", "strip tags", "strip-metadata \"{0}\""));
@@ -368,9 +371,17 @@ namespace PeelWindows
                 else if (isAudio)
                 {
                     _actions.Add(new PetalAction("SHRINK 50%", "smaller copy", "compress \"{0}\" --target-pct 50"));
+                    _actions.Add(new PetalAction("TRIM", "cut clip", "__TRIM__"));
                     _actions.Add(new PetalAction("NORM", "-16 LUFS", "normalize \"{0}\""));
                     _actions.Add(new PetalAction("VISUAL", "waveform MP4", "visualize \"{0}\""));
                     _actions.Add(new PetalAction("CLEAN", "strip tags", "strip-metadata \"{0}\""));
+                    _actions.Add(new PetalAction("ZIP", "pack archive", "archive \"{0}\" --to zip"));
+                }
+                else if (isPdf)
+                {
+                    if (_files.Count >= 2)
+                        _actions.Add(new PetalAction("MERGE", "combine PDFs", "__PDF_MERGE__"));
+                    _actions.Add(new PetalAction("SPLIT", "1 PDF/page", "pdf-split \"{0}\""));
                     _actions.Add(new PetalAction("ZIP", "pack archive", "archive \"{0}\" --to zip"));
                 }
                 else if (isArc)
@@ -383,10 +394,16 @@ namespace PeelWindows
                     _actions.Add(new PetalAction("MINIFY", "clean SVG", "optimize-svg \"{0}\""));
                     _actions.Add(new PetalAction("ZIP", "pack archive", "archive \"{0}\" --to zip"));
                 }
+                else if (isDocx)
+                {
+                    _actions.Add(new PetalAction("TO TXT", "plain text", "docx-txt \"{0}\""));
+                    _actions.Add(new PetalAction("ZIP", "pack archive", "archive \"{0}\" --to zip"));
+                }
                 else
                 {
                     _actions.Add(new PetalAction("SHRINK 50%", "smaller copy", "compress \"{0}\" --target-pct 50"));
                     _actions.Add(new PetalAction("2 MB", "target size", "compress \"{0}\" --target-bytes 2097152"));
+                    _actions.Add(new PetalAction("SCAN QR", "read QR code", "__QR__"));
                     _actions.Add(new PetalAction("CLEAN", "strip tags", "strip-metadata \"{0}\""));
                     _actions.Add(new PetalAction("ZIP", "pack archive", "archive \"{0}\" --to zip"));
                 }
@@ -411,6 +428,18 @@ namespace PeelWindows
                 _actions.Add(new PetalAction("FLAC", "lossless", "convert \"{0}\" --to flac"));
                 _actions.Add(new PetalAction("OPUS", "compact", "convert \"{0}\" --to opus"));
                 _actions.Add(new PetalAction("OGG", "open web", "convert \"{0}\" --to ogg"));
+            }
+            else if (isPdf)
+            {
+                if (_files.Count >= 2)
+                    _actions.Add(new PetalAction("MERGE", "combine PDFs", "__PDF_MERGE__"));
+                _actions.Add(new PetalAction("SPLIT", "1 PDF/page", "pdf-split \"{0}\""));
+                _actions.Add(new PetalAction("ZIP", "archive", "archive \"{0}\" --to zip"));
+            }
+            else if (isDocx)
+            {
+                _actions.Add(new PetalAction("TXT", "plain text", "docx-txt \"{0}\""));
+                _actions.Add(new PetalAction("ZIP", "archive", "archive \"{0}\" --to zip"));
             }
             else if (isSub)
             {
@@ -444,7 +473,7 @@ namespace PeelWindows
                 _actions.Add(new PetalAction("TIFF", "archival", "convert \"{0}\" --to tiff"));
                 _actions.Add(new PetalAction("BMP", "bitmap", "convert \"{0}\" --to bmp"));
                 _actions.Add(new PetalAction("GIF", "graphic", "convert \"{0}\" --to gif"));
-                _actions.Add(new PetalAction("ZIP", "archive", "archive \"{0}\" --to zip"));
+                _actions.Add(new PetalAction("PDF", "document", "image-to-pdf \"{0}\""));
             }
         }
 
@@ -704,6 +733,58 @@ namespace PeelWindows
                 MessageBox.Show("peel.exe was not found next to PeelApp.exe. Please reinstall Peel.", "Peel", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return;
             }
+
+            if (act.Cmd == "__TRIM__")
+            {
+                using (Form dlg = new Form { Text = "Trim Media", Size = new Size(340, 190), StartPosition = FormStartPosition.CenterParent, FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false, BackColor = Color.FromArgb(26, 28, 34), ForeColor = Color.White })
+                {
+                    Label l1 = new Label { Text = "Start (sec):", Left = 22, Top = 26, Width = 96 };
+                    TextBox t1 = new TextBox { Text = "0", Left = 124, Top = 22, Width = 172 };
+                    Label l2 = new Label { Text = "End (sec):", Left = 22, Top = 64, Width = 96 };
+                    TextBox t2 = new TextBox { Text = "10", Left = 124, Top = 60, Width = 172 };
+                    Button ok = new Button { Text = "Trim", DialogResult = DialogResult.OK, Left = 200, Top = 104, Width = 96, Height = 34, FlatStyle = FlatStyle.Flat, BackColor = _orange, ForeColor = Color.White };
+                    ok.FlatAppearance.BorderSize = 0;
+                    dlg.Controls.AddRange(new Control[] { l1, t1, l2, t2, ok });
+                    dlg.AcceptButton = ok;
+                    if (dlg.ShowDialog(this) != DialogResult.OK) return;
+                    double s, e;
+                    if (!double.TryParse(t1.Text, out s) || !double.TryParse(t2.Text, out e) || e <= s)
+                    {
+                        MessageBox.Show("Please enter valid start and end times (end > start).", "Peel", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        return;
+                    }
+                    act = new PetalAction("TRIM", "cutting", "trim \"{0}\" --start " + s + " --end " + e);
+                }
+            }
+            else if (act.Cmd == "__SPEED__")
+            {
+                using (Form dlg = new Form { Text = "Video Speed", Size = new Size(340, 158), StartPosition = FormStartPosition.CenterParent, FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false, BackColor = Color.FromArgb(26, 28, 34), ForeColor = Color.White })
+                {
+                    Label l1 = new Label { Text = "Speed factor:", Left = 22, Top = 26, Width = 100 };
+                    ComboBox cb = new ComboBox { Left = 126, Top = 22, Width = 170, DropDownStyle = ComboBoxStyle.DropDownList };
+                    cb.Items.AddRange(new object[] { "0.5", "0.75", "1.25", "1.5", "2.0", "3.0" });
+                    cb.SelectedIndex = 3;
+                    Button ok = new Button { Text = "Apply", DialogResult = DialogResult.OK, Left = 200, Top = 68, Width = 96, Height = 34, FlatStyle = FlatStyle.Flat, BackColor = _orange, ForeColor = Color.White };
+                    ok.FlatAppearance.BorderSize = 0;
+                    dlg.Controls.AddRange(new Control[] { l1, cb, ok });
+                    dlg.AcceptButton = ok;
+                    if (dlg.ShowDialog(this) != DialogResult.OK) return;
+                    act = new PetalAction("SPEED", cb.SelectedItem + "x", "speed \"{0}\" --factor " + cb.SelectedItem);
+                }
+            }
+            else if (act.Cmd == "__PDF_MERGE__")
+            {
+                string joined = "";
+                foreach (string f in _files) joined += "\"" + f + "\" ";
+                RunBatchSingleCommand(act.Label, "pdf-merge " + joined.Trim(), Path.GetDirectoryName(_files[0]), false);
+                return;
+            }
+            else if (act.Cmd == "__QR__")
+            {
+                RunBatchSingleCommand("SCAN QR", string.Format("scan-qr \"{0}\"", _files[0]), Path.GetDirectoryName(_files[0]), true);
+                return;
+            }
+
             _busy = true;
             _isSuccess = false;
             _status = act.Label;
@@ -757,6 +838,63 @@ namespace PeelWindows
                         _status = "Error";
                         _statusDetail = "see message";
                         MessageBox.Show("Peel couldn't complete that action:\n\n" + lastErr.Trim(), "Peel", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    }
+                    RenderLayered();
+                });
+            });
+        }
+
+        private void RunBatchSingleCommand(string label, string args, string outDir, bool showOutputAndCopy)
+        {
+            _busy = true;
+            _isSuccess = false;
+            _status = label;
+            _statusDetail = "working…";
+            RenderLayered();
+            ThreadPool.QueueUserWorkItem(_ =>
+            {
+                int code = -1;
+                string so = "", err = "";
+                try
+                {
+                    ProcessStartInfo psi = new ProcessStartInfo(PeelPaths.CliPath, args);
+                    psi.UseShellExecute = false;
+                    psi.CreateNoWindow = true;
+                    psi.RedirectStandardOutput = true;
+                    psi.RedirectStandardError = true;
+                    using (Process p = Process.Start(psi))
+                    {
+                        _currentProc = p;
+                        so = p.StandardOutput.ReadToEnd();
+                        err = p.StandardError.ReadToEnd();
+                        p.WaitForExit();
+                        code = p.ExitCode;
+                    }
+                }
+                catch (Exception ex) { err = ex.Message; }
+                finally { _currentProc = null; }
+
+                BeginInvoke((MethodInvoker)delegate
+                {
+                    _busy = false;
+                    _lastOutputDir = outDir;
+                    if (code == 0)
+                    {
+                        _isSuccess = true;
+                        _status = "Done";
+                        _statusDetail = showOutputAndCopy ? "copied text" : "click Open folder";
+                        if (showOutputAndCopy && !string.IsNullOrWhiteSpace(so))
+                        {
+                            try { Clipboard.SetText(so.Trim()); } catch { }
+                            MessageBox.Show("QR code copied to clipboard:\n\n" + so.Trim(), "Peel — QR Scanner", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                        }
+                    }
+                    else
+                    {
+                        _isSuccess = false;
+                        _status = "Error";
+                        _statusDetail = "see message";
+                        MessageBox.Show("Peel couldn't complete that action:\n\n" + (string.IsNullOrWhiteSpace(err) ? so : err).Trim(), "Peel", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     }
                     RenderLayered();
                 });

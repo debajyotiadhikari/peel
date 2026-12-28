@@ -1,3 +1,5 @@
+mod xplat_tools;
+
 use anyhow::{bail, Context, Result};
 use clap::{Parser, Subcommand};
 use core_engine::atomic::{cleanup_orphans, AtomicTempFile};
@@ -163,6 +165,33 @@ enum Commands {
 
     /// Read-only Adobe PSD/PSB header inspector (never modifies original)
     InspectPsd {
+        input: PathBuf,
+    },
+
+    /// Convert one or more images into a PDF using pure Rust (cross-platform)
+    ImageToPdf {
+        #[arg(required = true)]
+        inputs: Vec<PathBuf>,
+    },
+
+    /// Merge two or more PDF files into one combined PDF (cross-platform)
+    PdfMerge {
+        #[arg(required = true)]
+        inputs: Vec<PathBuf>,
+    },
+
+    /// Split a PDF into individual single-page PDFs (cross-platform)
+    PdfSplit {
+        input: PathBuf,
+    },
+
+    /// Scan an image offline for QR codes (cross-platform)
+    ScanQr {
+        input: PathBuf,
+    },
+
+    /// Extract plain text from a .docx file offline (cross-platform)
+    DocxTxt {
         input: PathBuf,
     },
 
@@ -616,6 +645,47 @@ fn main() -> Result<()> {
             }
         }
 
+        Commands::ImageToPdf { inputs } => {
+            for input in &inputs {
+                let stem = core_engine::atomic::clean_stem(input);
+                let out = input.with_file_name(format!("{stem}.pdf"));
+                let out = if out.exists() { input.with_file_name(format!("{stem}-peel.pdf")) } else { out };
+                xplat_tools::image_to_pdf(input, &out)?;
+                println!("OK  {} -> {} (pure-rust-pdf)", input.display(), out.display());
+            }
+        }
+
+        Commands::PdfMerge { inputs } => {
+            let first = &inputs[0];
+            let stem = core_engine::atomic::clean_stem(first);
+            let out = first.with_file_name(format!("{stem}-merged.pdf"));
+            let pages = xplat_tools::pdf_merge(&inputs, &out)?;
+            println!("OK  merged {pages} page(s) -> {}", out.display());
+        }
+
+        Commands::PdfSplit { input } => {
+            let outs = xplat_tools::pdf_split(&input)?;
+            println!("OK  split into {} page(s) in {}", outs.len(), outs[0].parent().unwrap_or(Path::new(".")).display());
+        }
+
+        Commands::ScanQr { input } => {
+            let found = xplat_tools::scan_qr(&input)?;
+            if found.is_empty() {
+                bail!("No QR code detected in {}", input.display());
+            }
+            for item in found {
+                println!("{item}");
+            }
+        }
+
+        Commands::DocxTxt { input } => {
+            let stem = core_engine::atomic::clean_stem(&input);
+            let out = input.with_file_name(format!("{stem}.txt"));
+            let out = if out.exists() { input.with_file_name(format!("{stem}-peel.txt")) } else { out };
+            let chars = xplat_tools::docx_to_txt(&input, &out)?;
+            println!("OK  {} -> {} ({chars} chars)", input.display(), out.display());
+        }
+
         Commands::Serve => {
             run_serve_loop()?;
         }
@@ -805,10 +875,16 @@ fn run_native_or_ffmpeg(plan: &core_engine::matrix::ConversionPlan, src: &Path, 
     #[cfg(not(target_os = "macos"))]
     {
         use core_engine::Family;
+        if plan.to == Format::Pdf && matches!(plan.from.family(), Family::Image) {
+            return xplat_tools::image_to_pdf(src, dst).map_err(|e| ConversionError::EngineFailed {
+                engine: "pure-rust-pdf",
+                detail: e.to_string(),
+            });
+        }
         if !matches!(plan.to.family(), Family::Image) {
             return Err(ConversionError::EngineFailed {
                 engine: "peel-windows",
-                detail: format!("{:?} conversion requires macOS native frameworks (not yet available on Windows)", plan.to),
+                detail: format!("{:?} conversion is not yet supported on Windows", plan.to),
             });
         }
         let mut cmd = Command::new(engine_ffmpeg::find_bin("ffmpeg"));

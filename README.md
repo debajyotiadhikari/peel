@@ -63,6 +63,32 @@ Turning an iPhone `.heic` photo into a `.jpg`, shrinking a huge video for WhatsA
 
 ---
 
+## macOS vs. Windows Feature Comparison
+
+| Feature | macOS (Apple Silicon · 13+) | Windows (10 / 11 · x64) |
+|---|---|---|
+| **Radial Wheel UI** | ✅ Liquid Glass (`⌃⌥Space`) | ✅ Layered alpha glass (`Ctrl + Alt + Space`, draggable) |
+| **Explorer / Finder Selection Capture** | ✅ Finder + Quick Actions | ✅ File Explorer + `Send to → Peel` |
+| **First-Open Tutorial** | ✅ 5-step guide + `Guide` button | ✅ 5-step guide + `Guide` button |
+| **Image Conversion (`JPG/PNG/WebP/TIFF/BMP/GIF`)** | ✅ Native CoreGraphics + `cwebp` | ✅ Bundled `ffmpeg.exe` + `cwebp` |
+| **Image → PDF** | ✅ Native PDFKit | ✅ Pure Rust (`lopdf`) |
+| **PDF Merge & Split** | ✅ Native PDFKit | ✅ Pure Rust (`lopdf`) |
+| **PDF Compress / Watermark / Lock / Export 2× PNG** | ✅ Native PDFKit | ⏳ Coming next |
+| **Video & Audio Conversion (`MP4/H.265/AV1/WebM/MOV/GIF/MP3/FLAC/Opus/WAV`)** | ✅ Bundled `ffmpeg` | ✅ Bundled `ffmpeg.exe` |
+| **Shrink Studio (Exact MB / % + Never-Bigger Guard)** | ✅ Full Sheet | ✅ `50%`, `10 MB`, `2 MB` + CLI |
+| **Video Trim, Speed, Mute & Snapshot** | ✅ Built-in | ✅ Built-in (Trim & Speed dialogs) |
+| **Audio Normalize (`-16 LUFS`) & Waveform MP4** | ✅ Built-in | ✅ Built-in |
+| **Metadata Stripping (`CLEAN`)** | ✅ `exiftool` | ✅ `ffmpeg -map_metadata -1` |
+| **Offline QR Code Scanner (`SCAN QR`)** | ✅ Apple Vision | ✅ Pure Rust (`rqrr`, copies to clipboard) |
+| **DOCX → Plain Text** | ✅ `textutil` | ✅ Pure Rust (`docx-txt`) |
+| **Subtitles (`SRT↔VTT→TXT`), Markdown→HTML, CSV↔TSV, SVG Minify, ZIP/TAR** | ✅ Pure Rust | ✅ Pure Rust |
+| **Float Shelf (Drag to WhatsApp / Mail / Slack)** | ✅ Built-in | ❌ macOS only |
+| **Offline OCR (`OCR TEXT`)** | ✅ Apple Vision | ⏳ Planned (Windows OCR API) |
+| **Background Removal (`NO BG`)** | ✅ Apple Vision (macOS 14+) | ❌ macOS 14+ only |
+| **Code Signing (Gatekeeper / Smart App Control)** | ⏳ Unsigned (terminal install skips prompt) | ⏳ SignPath Foundation prep ready |
+
+---
+
 ## What You Can Do With Peel
 
 <p align="center">

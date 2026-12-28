@@ -81,10 +81,67 @@ jobs:
         run: |
           Write-Host "SignPath credentials detected — ready to submit artifacts per CODE_SIGNING_POLICY.md."
 
-      - name: Smoke test peel.exe
+      - name: End-to-end Windows feature & silent install smoke tests
         shell: pwsh
         run: |
-          .\target\release\peel.exe doctor
+          $ErrorActionPreference = "Stop"
+          $peel = Resolve-Path "target\release\peel.exe"
+          $ver = "${{ inputs.version }}"
+          $setup = Resolve-Path "dist-windows\Peel-Setup-$ver-x64.exe"
+          $tmp = "dist-windows\smoke"
+          New-Item -ItemType Directory -Force -Path $tmp | Out-Null
+
+          # 1. Doctor check
+          & $peel doctor
+
+          # 2. Generate tiny real media fixtures via bundled ffmpeg.exe
+          $ff = Resolve-Path "dist-windows\vendor\bin\ffmpeg.exe"
+          & $ff -y -v error -f lavfi -i color=c=orange:s=128x128:d=1 -frames:v 1 "$tmp\test.png"
+          & $ff -y -v error -f lavfi -i testsrc=size=160x120:rate=15:d=2 -f lavfi -i sine=f=440:d=2 -shortest "$tmp\test.mp4"
+          & $ff -y -v error -f lavfi -i sine=f=440:d=2 "$tmp\test.wav"
+          Set-Content "$tmp\test.srt" "1`n00:00:00,000 --> 00:00:01,000`nHello Peel`n"
+          Set-Content "$tmp\test.md" "# Hello Peel`n`nOffline test."
+          Set-Content "$tmp\test.csv" "a,b`n1,2`n"
+          # Minimal valid .docx fixture
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $docxDir = "$tmp\docx_src"
+          New-Item -ItemType Directory -Force -Path "$docxDir\word" | Out-Null
+          Set-Content "$docxDir\word\document.xml" '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Hello from Peel DOCX</w:t></w:r></w:p></w:body></w:document>'
+          [System.IO.Compression.ZipFile]::CreateFromDirectory($docxDir, "$tmp\test.docx")
+
+          # 3. Exercise every major Windows feature end-to-end
+          & $peel convert "$tmp\test.png" --to jpg
+          & $peel convert "$tmp\test.png" --to webp
+          & $peel convert "$tmp\test.png" --to bmp
+          & $peel image-to-pdf "$tmp\test.png"
+          & $peel pdf-merge "$tmp\test.pdf" "$tmp\test.pdf"
+          & $peel pdf-split "$tmp\test-merged.pdf"
+          & $peel convert "$tmp\test.mp4" --to webm
+          & $peel convert "$tmp\test.mp4" --to mp3
+          & $peel mute "$tmp\test.mp4"
+          & $peel trim "$tmp\test.mp4" --start 0 --end 1
+          & $peel speed "$tmp\test.mp4" --factor 2
+          & $peel snapshot "$tmp\test.mp4" --at 0
+          & $peel normalize "$tmp\test.wav"
+          & $peel visualize "$tmp\test.wav"
+          & $peel strip-metadata "$tmp\test.png"
+          & $peel sub-txt "$tmp\test.srt"
+          & $peel md-html "$tmp\test.md"
+          & $peel table "$tmp\test.csv" --to tsv
+          & $peel docx-txt "$tmp\test.docx"
+          & $peel archive "$tmp\test.png" --to zip
+          Write-Host "All 20 Windows feature smoke tests passed!"
+
+          # 4. Silent install smoke test (verify binaries + Desktop/Start/SendTo shortcuts)
+          Start-Process -FilePath $setup -ArgumentList "/VERYSILENT","/NORESTART" -Wait
+          $installDir = Join-Path $env:LOCALAPPDATA "Peel"
+          foreach ($f in @("PeelApp.exe", "peel.exe", "vendor\bin\ffmpeg.exe", "vendor\bin\ffprobe.exe", "vendor\bin\cwebp.exe")) {
+            $p = Join-Path $installDir $f
+            if (!(Test-Path $p)) { throw "Missing installed file: $p" }
+          }
+          $sendTo = Join-Path $env:APPDATA "Microsoft\Windows\SendTo\Peel.lnk"
+          if (!(Test-Path $sendTo)) { throw "Missing Send to shortcut: $sendTo" }
+          Write-Host "Silent installer verification passed!"
 
       - name: Upload Windows installer artifact
         uses: actions/upload-artifact@v4
