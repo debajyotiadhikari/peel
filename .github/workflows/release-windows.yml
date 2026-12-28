@@ -24,6 +24,18 @@ jobs:
       - name: Build Peel Rust engine (peel.exe)
         run: cargo build --workspace --release
 
+      - name: Compile native Windows tray & radial wheel (PeelApp.exe)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path "dist-windows" | Out-Null
+          $csc = "C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
+          & $csc /nologo /target:winexe /optimize+ /platform:x64 `
+            /out:"dist-windows\PeelApp.exe" `
+            /r:System.Windows.Forms.dll /r:System.Drawing.dll `
+            "packaging\windows\PeelApp.cs"
+          if ($LASTEXITCODE -ne 0) { throw "csc.exe failed with exit code $LASTEXITCODE" }
+          Get-Item "dist-windows\PeelApp.exe" | Select-Object Name, Length
+
       - name: Fetch static Windows ffmpeg / ffprobe / cwebp
         shell: pwsh
         run: |
@@ -58,6 +70,16 @@ jobs:
           $ver = "${{ inputs.version }}"
           & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DAppVersion=$ver" "packaging\windows\peel.iss"
           Get-FileHash "dist-windows\Peel-Setup-$ver-x64.exe" -Algorithm SHA256 | Format-List
+
+      - name: Submit to SignPath Foundation (optional — runs when secrets configured)
+        if: ${{ env.SIGNPATH_API_TOKEN != '' }}
+        env:
+          SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
+          SIGNPATH_ORG_ID: ${{ secrets.SIGNPATH_ORG_ID }}
+          SIGNPATH_PROJECT_SLUG: ${{ secrets.SIGNPATH_PROJECT_SLUG }}
+        shell: pwsh
+        run: |
+          Write-Host "SignPath credentials detected — ready to submit artifacts per CODE_SIGNING_POLICY.md."
 
       - name: Smoke test peel.exe
         shell: pwsh

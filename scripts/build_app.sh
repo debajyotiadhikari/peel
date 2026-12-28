@@ -51,6 +51,7 @@ swiftc -O -target arm64-apple-macos13.0 \
   "$ROOT/macos-ui/PeelShrinkSheet.swift" \
   "$ROOT/macos-ui/PeelFloatShelf.swift" \
   "$ROOT/macos-ui/PeelSettings.swift" \
+  "$ROOT/macos-ui/PeelTutorial.swift" \
   "$ROOT/macos-ui/PeelWheelView.swift" \
   "$ROOT/macos-ui/PeelApp.swift" \
   -o "$MACOS/PeelApp"

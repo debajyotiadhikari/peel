@@ -191,6 +191,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var wheelView: PeelWheelView!
     private var popover: NSPopover?
     private var settingsWC: SettingsWindowController?
+    private var tutorialWC: PeelTutorialWindowController?
 
     private var currentURLs: [URL] = []
     private var currentSourceFormats: [String] = []
@@ -233,6 +234,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 0.5) {
             self.ipc.doctor()
+        }
+
+        if !PeelTutorialWindowController.hasSeen {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+                self?.openTutorial()
+            }
         }
     }
 
@@ -556,8 +563,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let prefBtn = NSButton(title: "Settings…", target: self, action: #selector(openSettings))
         prefBtn.bezelStyle = .rounded
         prefBtn.controlSize = .small
-        prefBtn.frame = NSRect(x: 14, y: 14, width: 94, height: 26)
+        prefBtn.frame = NSRect(x: 14, y: 14, width: 84, height: 26)
         root.addSubview(prefBtn)
+
+        let guideBtn = NSButton(title: "Guide", target: self, action: #selector(openTutorial))
+        guideBtn.bezelStyle = .rounded
+        guideBtn.controlSize = .small
+        guideBtn.frame = NSRect(x: 102, y: 14, width: 70, height: 26)
+        root.addSubview(guideBtn)
 
         let shutBtn = NSButton(title: "Shut Down", target: self, action: #selector(shutDownAndQuit))
         shutBtn.bezelStyle = .rounded
@@ -1237,6 +1250,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             summonWheel(mode: .convert, near: NSEvent.mouseLocation, isDrag: false)
             probeFiles(panel.urls)
         }
+    }
+
+    @objc private func openTutorial() {
+        popover?.performClose(nil)
+        if tutorialWC == nil {
+            tutorialWC = PeelTutorialWindowController { [weak self] in
+                guard let self = self else { return }
+                self.summonWheel(mode: .convert, near: NSEvent.mouseLocation, isDrag: false)
+            }
+        }
+        tutorialWC?.showTutorial(resetToFirst: true)
     }
 
     @objc private func openSettings() {

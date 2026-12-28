@@ -52,13 +52,14 @@ Turning an iPhone `.heic` photo into a `.jpg`, shrinking a huge video for WhatsA
   <img src="docs/assets/how-it-works.png" alt="How Peel Works — 4 Simple Steps" width="100%" />
 </p>
 
-| Way to Open Peel | How | Needs Permission? |
+| Way to Open Peel | How | Platform |
 |---|---|---|
-| **Right-Click in Finder** | Right-click any file → **Quick Actions / Services** → *Peel: Convert…*, *Compress Copy*, *Strip Metadata*, or *Pack ZIP* | None |
-| **Right-Click on Windows** | Right-click any file in Explorer → **Send to → Peel** (or run `peel.exe` in PowerShell/CMD) | None |
-| **Keyboard Shortcut (`⌃⌥Space`)** | Select file(s) in Finder and press **`⌃⌥Space`** (press again or **`Esc`** to hide) | Finder Automation |
-| **Hold Key + Drag** | Hold **`Shift`** (Convert), **`Cmd`** (Tools), or **`Ctrl`** (Actions) while dragging any file | Accessibility |
-| **Menu Bar Icon** | Click the Peel icon to open **Show Drop Wheel** (click **"Drop files"** inside to browse), or drag files straight onto the icon | None |
+| **Keyboard Shortcut** | Select file(s) & press **`⌃⌥Space`** (`Control + Option + Space`) | macOS |
+| **Keyboard Shortcut** | Press **`Ctrl + Alt + Space`** anywhere (no Option key needed) | Windows |
+| **Right-Click Menu** | Right-click file → **Quick Actions / Services** → *Peel* | macOS |
+| **Right-Click Menu** | **Windows 11:** Right-click file → **Show more options → Send to → Peel** (or **`Shift + Right-click → Send to → Peel`**) | Windows |
+| **Desktop / Tray / Menu Bar** | Click the Peel menu bar icon (macOS), or double-click the **Desktop shortcut / System Tray icon** (Windows) | Both |
+| **First-Open Tutorial** | Opens automatically on first launch — reopen anytime via **Guide** | Both |
 
 ---
 
